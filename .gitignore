@@ -1,0 +1,20 @@
+# Environnement virtuel
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# pytest
+.pytest_cache/
+
+# Paquet (pip install -e ., build)
+*.egg-info/
+build/
+dist/
+
+# Résultats d'analyse produits localement
+resultat*.json
+
+# Système
+.DS_Store

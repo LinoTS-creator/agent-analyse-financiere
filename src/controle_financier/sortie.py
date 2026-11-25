@@ -1,0 +1,258 @@
+"""Assemblage du résultat JSON et commande en ligne.
+
+Ordre d'exécution :
+  lire_balance → controler_equilibre → controler_cloture → calculer_sig
+  → calculer_caf → controler_soldes_anormaux → controles_croises
+
+Règles de sortie :
+- dès qu'il existe une anomalie bloquante, « sig » et « caf » valent null ;
+- montants écrits avec montant_en_texte ("1234.50") ;
+- anomalies triées par gravité (bloquante, avertissement, information),
+  puis par ligne (anomalies sans ligne en premier), puis par code ;
+- sortie déterministe : même fichier + même configuration + même date
+  → même JSON, octet pour octet (la date est un paramètre, jamais lue ici).
+
+Commande : python -m controle_financier balance.csv -o resultat.json
+Codes de sortie : 0 = ok, 1 = avertissements, 2 = bloquant.
+"""
+
+import argparse
+import hashlib
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from controle_financier import __version__
+from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, statut_global
+from controle_financier.balance import controler_equilibre, lire_balance
+from controle_financier.caf import calculer_caf
+from controle_financier.cloture import controler_cloture
+from controle_financier.configuration import charger_configuration
+from controle_financier.controles import ResultatControle, controles_croises
+from controle_financier.montants import montant_en_texte
+from controle_financier.sig import MontantSIG, calculer_sig
+from controle_financier.soldes import controler_soldes_anormaux
+
+VERSION_FORMAT = "1.0"
+CONFIG_PAR_DEFAUT = Path(__file__).resolve().parents[2] / "config" / "plan_sig.toml"
+CODES_SORTIE = {"ok": 0, "avertissements": 1, "bloquant": 2}
+CODE_ERREUR_OPTIONS = 3   # options de la commande invalides (remplace le code 2 d'argparse)
+_ORDRE_GRAVITE = {Gravite.BLOQUANTE: 0, Gravite.AVERTISSEMENT: 1, Gravite.INFORMATION: 2}
+_ETATS_CLOTURE = {
+    "SOLDE_COMPTE_12": "solde_compte_12",
+    "BALANCE_DEJA_CLOTUREE": "balance_deja_cloturee",
+    "AUCUN_FLUX_GESTION": "aucun_flux_gestion",
+}
+
+
+# ---------------------------------------------------------------------------
+# Conversion en dictionnaires JSON
+# ---------------------------------------------------------------------------
+
+
+def _formule_vers_dict(f: MontantSIG) -> dict:
+    return {
+        "libelle": f.libelle,
+        "type": f.type,
+        "montant": montant_en_texte(f.montant),
+        "composantes": [
+            {"element": c.element, "signe": "+" if c.signe > 0 else "-", "montant": montant_en_texte(c.montant)}
+            for c in f.composantes
+        ],
+        "comptes": [
+            {
+                "numero_compte": d.numero_compte,
+                "libelle": d.libelle,
+                "solde": montant_en_texte(d.solde),
+                "contribution": montant_en_texte(d.contribution),
+                "ligne": d.ligne,
+            }
+            for d in f.comptes
+        ],
+    }
+
+
+def _trier(anomalies: list[Anomalie]) -> list[Anomalie]:
+    return sorted(anomalies, key=lambda a: (_ORDRE_GRAVITE[a.gravite], a.ligne or 0, a.code))
+
+
+def _non_executes() -> list[dict]:
+    return [
+        ResultatControle("resultat_net", "Résultat net des SIG = produits (classe 7) − charges (classe 6)",
+                         "non_execute", None, None, None, None).vers_dict(),
+        ResultatControle("caf", "CAF additive = CAF soustractive", "non_execute", None, None, None, None).vers_dict(),
+    ]
+
+
+def _empreinte(chemin: str | Path) -> str | None:
+    """SHA-256 du fichier, ou None s'il est absent ou illisible."""
+    octets = _lire_octets(Path(chemin))
+    return hashlib.sha256(octets).hexdigest() if octets is not None else None
+
+
+def _meta(fichier: Path, date_execution: str, encodage, configuration, chemin_configuration) -> dict:
+    return {
+        "version_format": VERSION_FORMAT,
+        "version_outil": __version__,
+        "referentiel": configuration.referentiel if configuration else None,
+        "version_configuration": configuration.version if configuration else None,
+        "sha256_configuration": _empreinte(chemin_configuration),
+        "fichier": fichier.name,
+        "sha256": _empreinte(fichier),
+        "encodage": encodage,
+        "date_execution": date_execution,
+    }
+
+
+def _lire_octets(fichier: Path) -> bytes | None:
+    try:
+        return fichier.read_bytes()
+    except OSError:
+        return None
+
+
+# ---------------------------------------------------------------------------
+# Analyse complète
+# ---------------------------------------------------------------------------
+
+
+def analyser(fichier: str | Path, chemin_configuration: str | Path, date_execution: str) -> dict:
+    """Exécute tous les contrôles dans l'ordre et renvoie le résultat (dictionnaire JSON)."""
+    fichier = Path(fichier)
+    anomalies: list[Anomalie] = []
+
+    res_config = charger_configuration(chemin_configuration)
+    anomalies.extend(res_config.anomalies)
+    config = res_config.configuration
+
+    lecture = lire_balance(fichier)
+    anomalies.extend(lecture.anomalies)
+    balance = lecture.balance
+
+    equilibre = cloture = sig = caf = None
+    controles = _non_executes()
+
+    if balance is not None:
+        res_equilibre = controler_equilibre(balance)
+        anomalies.extend(res_equilibre.anomalies)
+        equilibre = res_equilibre.vers_dict()
+
+        if config is not None:
+            anomalies_cloture = controler_cloture(balance, config)
+            anomalies.extend(anomalies_cloture)
+            cloture = {
+                "execute": True,
+                "etat": _ETATS_CLOTURE[anomalies_cloture[0].code] if anomalies_cloture else "normale",
+            }
+
+            res_sig = calculer_sig(balance, config)
+            anomalies.extend(res_sig.anomalies)
+            res_caf = calculer_caf(balance, config)
+            anomalies.extend(controler_soldes_anormaux(balance, config))
+
+            res_controles = controles_croises(balance, config, res_sig, res_caf, tuple(anomalies))
+            anomalies.extend(res_controles.anomalies)
+            controles = [c.vers_dict() for c in res_controles.controles]
+
+            if res_sig.calcule:
+                sig = {code: _formule_vers_dict(s) for code, s in res_sig.sig.items()}
+            if res_caf.calcule:
+                caf = {methode: _formule_vers_dict(f) for methode, f in res_caf.caf.items()}
+
+    statut = statut_global(anomalies)
+    if statut == "bloquant":
+        sig = caf = None   # règle : jamais de SIG ni de CAF dès qu'une anomalie est bloquante
+
+    return {
+        "meta": _meta(fichier, date_execution, balance.encodage if balance else None, config, chemin_configuration),
+        "statut_global": statut,
+        "equilibre": equilibre,
+        "cloture": cloture,
+        "sig": sig,
+        "caf": caf,
+        "controles_croises": controles,
+        "anomalies": [a.vers_dict() for a in _trier(anomalies)],
+    }
+
+
+def resultat_erreur_interne(
+    fichier: str | Path, chemin_configuration: str | Path, date_execution: str, erreur: BaseException
+) -> dict:
+    """Résultat minimal quand une exception imprévue empêche l'analyse.
+
+    Pas de traceback, mais le type et le message de l'exception sont donnés
+    pour permettre le diagnostic.
+    """
+    fichier = Path(fichier)
+    anomalie = creer_anomalie(
+        "ERREUR_INTERNE",
+        f"Erreur interne de l'outil. Type : {type(erreur).__name__}. Message : {erreur}. "
+        "Aucun résultat n'est fiable. Signalez ce message avec le fichier analysé.",
+    )
+    return {
+        "meta": _meta(fichier, date_execution, None, None, chemin_configuration),
+        "statut_global": "bloquant",
+        "equilibre": None,
+        "cloture": None,
+        "sig": None,
+        "caf": None,
+        "controles_croises": _non_executes(),
+        "anomalies": [anomalie.vers_dict()],
+    }
+
+
+def vers_json(resultat: dict) -> str:
+    """Texte JSON stable : indentation fixe, accents conservés, ordre des clés conservé, fin de ligne finale."""
+    return json.dumps(resultat, ensure_ascii=False, indent=2) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Commande en ligne
+# ---------------------------------------------------------------------------
+
+
+class _ErreurOptions(Exception):
+    """Options de la commande invalides."""
+
+
+class _Parseur(argparse.ArgumentParser):
+    """argparse quitte avec le code 2 en cas d'erreur d'options : on le remplace par le code 3."""
+
+    def error(self, message: str):
+        raise _ErreurOptions(message)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parseur = _Parseur(
+        prog="python -m controle_financier",
+        description="Contrôle d'une balance comptable : équilibre, clôture, SIG, CAF, contrôles croisés. "
+                    "Codes de sortie : 0 ok, 1 avertissements, 2 bloquant, 3 erreur d'options.",
+    )
+    parseur.add_argument("balance", help="fichier CSV de la balance (séparateur point-virgule)")
+    parseur.add_argument("-o", "--sortie", help="fichier JSON à écrire (par défaut : sortie standard)")
+    parseur.add_argument("--config", default=str(CONFIG_PAR_DEFAUT), help="fichier de configuration TOML")
+    parseur.add_argument("--date", help="date d'exécution à inscrire (par défaut : maintenant, en UTC)")
+    try:
+        args = parseur.parse_args(argv)
+    except _ErreurOptions as erreur:
+        print(parseur.format_usage().rstrip(), file=sys.stderr)
+        print(f"Erreur d'options : {erreur}", file=sys.stderr)
+        return CODE_ERREUR_OPTIONS
+
+    date = args.date or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    try:
+        resultat = analyser(args.balance, args.config, date)
+    except Exception as erreur:  # jamais de traceback : l'erreur devient une anomalie
+        resultat = resultat_erreur_interne(args.balance, args.config, date, erreur)
+
+    texte = vers_json(resultat)
+    if args.sortie:
+        try:
+            Path(args.sortie).write_text(texte, encoding="utf-8", newline="\n")
+        except OSError as erreur:
+            print(f"Impossible d'écrire « {args.sortie} » : {erreur.strerror}.", file=sys.stderr)
+            return CODES_SORTIE["bloquant"]
+    else:
+        sys.stdout.write(texte)
+    return CODES_SORTIE[resultat["statut_global"]]

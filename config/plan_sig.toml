@@ -1,0 +1,497 @@
+# =============================================================================
+# plan_sig.toml — Rattachement des comptes aux soldes intermédiaires de gestion
+# =============================================================================
+# Structure validée (version 0.5 : ajout de sens_normal puis de sig_resultat_net). Version 1.0 après tests verts sur l'exercice corrigé.
+#
+# Comment lire ce fichier
+# -----------------------
+# 1. Les RUBRIQUES regroupent des comptes (par racine). Une racine couvre tous
+#    les sous-comptes qui commencent par elle : "64" couvre 641, 6411, 645…
+# 2. Si plusieurs racines correspondent à un compte, LA PLUS LONGUE L'EMPORTE :
+#    pour le compte 65511, la racine "655" l'emporte sur "65".
+#    Une même racine présente dans deux rubriques = erreur de configuration
+#    (anomalie bloquante CONFIG_CONFLIT_RACINE).
+# 3. "nature" fixe le sens du montant d'une rubrique :
+#      charge  → montant = débit − crédit (une charge normale est positive)
+#      produit → montant = crédit − débit (un produit normal est positif)
+#    Un compte de sens inverse placé dans une rubrique (ex. 6097, RRR obtenus,
+#    créditeur, dans une rubrique de charges) DIMINUE donc automatiquement
+#    la rubrique, sans signe spécial à gérer.
+# 4. Les SIG et la CAF sont des formules qui additionnent (+) ou soustraient (−)
+#    des rubriques ou des SIG déjà calculés, dans l'ordre du fichier.
+# 5. Tout compte de classe 6 ou 7 qui ne correspond à AUCUNE racine produit
+#    l'anomalie bloquante COMPTE_NON_CLASSE (ou COMPTE_NON_CLASSE_SOLDE_NUL,
+#    information, si son solde vaut exactement 0). Rien n'est ignoré en silence.
+# 6. La rubrique spéciale "a_ventiler" capte les comptes globaux qu'on refuse
+#    de répartir au hasard (603, 608, 609, 6098, 709…) : anomalie bloquante
+#    COMPTE_A_VENTILER.
+# =============================================================================
+
+referentiel = "PCG_historique"          # PCG avant règlement ANC 2022-06 (avec 79 et 675/775). Une config "ANC_2022_06" pourra être ajoutée plus tard.
+version_configuration = "0.5-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
+
+[regles]
+classes_a_classer = ["6", "7"]                        # Classes dont chaque compte DOIT être rattaché à une rubrique.
+sens_normal = { "6" = "debiteur", "7" = "crediteur" }  # Sens normal du solde par classe (contrôle SOLDE_ANORMAL). Comptes de bilan non contrôlés pour l'instant.
+exceptions_solde_anormal = ["603", "609", "619", "629", "6989", "699", "709", "713"] # Racines dont le solde peut être de sens inverse sans avertissement SOLDE_ANORMAL (619, 629 : RRR obtenus sur services ; 6989 : produits d'intégration fiscale ; 699 : produits du report en arrière des déficits — tous normalement créditeurs).
+sig_resultat_net = "resultat_net"                     # Code du SIG « résultat net » (utilisé par le contrôle croisé produits − charges). Doit désigner un SIG de ce fichier.
+comptes_resultat_bilan = ["120", "129"]               # Comptes 12x. Solde non nul → avertissement SOLDE_COMPTE_12 ; si en plus les classes 6 et 7 sont soldées → BALANCE_DEJA_CLOTUREE (bloquante) à la place.
+
+# =============================================================================
+# RUBRIQUES — MARGE COMMERCIALE
+# =============================================================================
+
+[rubriques.ventes_marchandises]
+libelle = "Ventes de marchandises"
+nature = "produit"
+racines = [
+  { racine = "707",  commentaire = "Ventes de marchandises" },
+  { racine = "7097", commentaire = "RRR accordés sur ventes de marchandises (solde débiteur → diminue les ventes)" },
+]
+
+[rubriques.cout_achat_marchandises_vendues]
+libelle = "Coût d'achat des marchandises vendues"
+nature = "charge"
+racines = [
+  { racine = "607",  commentaire = "Achats de marchandises" },
+  { racine = "6087", commentaire = "Frais accessoires d'achat sur marchandises" },
+  { racine = "6097", commentaire = "RRR obtenus sur achats de marchandises (solde créditeur → diminue le coût)" },
+  { racine = "6037", commentaire = "Variation des stocks de marchandises (SI − SF : débiteur si le stock baisse, créditeur s'il augmente)" },
+]
+
+# =============================================================================
+# RUBRIQUES — PRODUCTION DE L'EXERCICE
+# =============================================================================
+
+[rubriques.production_vendue]
+libelle = "Production vendue (biens et services)"
+nature = "produit"
+racines = [
+  { racine = "701",  commentaire = "Ventes de produits finis" },
+  { racine = "702",  commentaire = "Ventes de produits intermédiaires" },
+  { racine = "703",  commentaire = "Ventes de produits résiduels" },
+  { racine = "704",  commentaire = "Travaux" },
+  { racine = "705",  commentaire = "Études" },
+  { racine = "706",  commentaire = "Prestations de services" },
+  { racine = "708",  commentaire = "Produits des activités annexes" },
+  { racine = "7091", commentaire = "RRR accordés (solde débiteur → diminue la production vendue)" },
+  { racine = "7092", commentaire = "RRR accordés (diminue la production vendue)" },
+  { racine = "7094", commentaire = "RRR accordés (diminue la production vendue)" },
+  { racine = "7095", commentaire = "RRR accordés (diminue la production vendue)" },
+  { racine = "7096", commentaire = "RRR accordés (diminue la production vendue)" },
+  { racine = "7098", commentaire = "RRR accordés sur produits des activités annexes (diminue la production vendue, comme 708)" },
+]
+
+[rubriques.production_stockee]
+libelle = "Production stockée"
+nature = "produit"
+racines = [
+  { racine = "713", commentaire = "Variation des stocks de produits et en-cours (SF − SI : peut être négative = déstockage)" },
+]
+
+[rubriques.production_immobilisee]
+libelle = "Production immobilisée"
+nature = "produit"
+racines = [
+  { racine = "72", commentaire = "Production immobilisée (721 incorporelle, 722 corporelle)" },
+]
+
+# =============================================================================
+# RUBRIQUES — CONSOMMATIONS EN PROVENANCE DES TIERS
+# =============================================================================
+
+[rubriques.consommations_tiers]
+libelle = "Consommations de l'exercice en provenance des tiers"
+nature = "charge"
+racines = [
+  { racine = "601",  commentaire = "Achats stockés — matières premières et fournitures" },
+  { racine = "602",  commentaire = "Achats stockés — autres approvisionnements" },
+  { racine = "6031", commentaire = "Variation des stocks de matières premières (SI − SF)" },
+  { racine = "6032", commentaire = "Variation des stocks des autres approvisionnements (SI − SF)" },
+  { racine = "604",  commentaire = "Achats d'études et prestations de services" },
+  { racine = "605",  commentaire = "Achats de matériel, équipements et travaux" },
+  { racine = "606",  commentaire = "Achats non stockés de matières et fournitures (eau, énergie, fournitures…)" },
+  { racine = "6081", commentaire = "Frais accessoires d'achat — hors marchandises" },
+  { racine = "6082", commentaire = "Frais accessoires d'achat — hors marchandises" },
+  { racine = "6083", commentaire = "Frais accessoires d'achat — hors marchandises" },
+  { racine = "6084", commentaire = "Frais accessoires d'achat — hors marchandises" },
+  { racine = "6085", commentaire = "Frais accessoires d'achat — hors marchandises" },
+  { racine = "6086", commentaire = "Frais accessoires d'achat — hors marchandises" },
+  { racine = "6091", commentaire = "RRR obtenus sur matières premières (créditeur → diminue)" },
+  { racine = "6092", commentaire = "RRR obtenus sur autres approvisionnements stockés (diminue)" },
+  { racine = "6094", commentaire = "RRR obtenus sur études et prestations (diminue)" },
+  { racine = "6095", commentaire = "RRR obtenus sur matériel, équipements et travaux (diminue)" },
+  { racine = "6096", commentaire = "RRR obtenus sur approvisionnements non stockés (diminue)" },
+  { racine = "61",   commentaire = "Services extérieurs (sous-traitance, locations, entretien, assurances…)" },
+  { racine = "62",   commentaire = "Autres services extérieurs, y compris 621 personnel extérieur (PCG ; reclassement prévu dans une config « SIG retraités »)" },
+]
+
+# =============================================================================
+# RUBRIQUES — EXCÉDENT BRUT D'EXPLOITATION
+# =============================================================================
+
+[rubriques.subventions_exploitation]
+libelle = "Subventions d'exploitation"
+nature = "produit"
+racines = [
+  { racine = "74", commentaire = "Subventions d'exploitation" },
+]
+
+[rubriques.impots_taxes]
+libelle = "Impôts, taxes et versements assimilés"
+nature = "charge"
+racines = [
+  { racine = "63", commentaire = "Impôts, taxes et versements assimilés (hors impôt sur les bénéfices)" },
+]
+
+[rubriques.charges_personnel]
+libelle = "Charges de personnel"
+nature = "charge"
+racines = [
+  { racine = "64", commentaire = "Salaires, charges sociales et autres charges de personnel (641 à 648)" },
+]
+
+# =============================================================================
+# RUBRIQUES — RÉSULTAT D'EXPLOITATION
+# =============================================================================
+
+[rubriques.reprises_exploitation]
+libelle = "Reprises sur amortissements, dépréciations et provisions d'exploitation"
+nature = "produit"
+racines = [
+  { racine = "781", commentaire = "Reprises d'exploitation (non encaissables → exclues de la CAF soustractive)" },
+]
+
+[rubriques.transferts_charges_exploitation]
+libelle = "Transferts de charges d'exploitation"
+nature = "produit"
+racines = [
+  { racine = "791", commentaire = "Transferts de charges d'exploitation (comptés encaissables dans la CAF)" },
+]
+
+[rubriques.autres_produits_exploitation]
+libelle = "Autres produits de gestion courante"
+nature = "produit"
+racines = [
+  { racine = "75", commentaire = "Autres produits de gestion courante (le 755 est capté par sa propre rubrique, racine plus longue)" },
+]
+
+[rubriques.dotations_exploitation]
+libelle = "Dotations aux amortissements, dépréciations et provisions d'exploitation"
+nature = "charge"
+racines = [
+  { racine = "681", commentaire = "Dotations d'exploitation (non décaissables → ajoutées dans la CAF additive)" },
+]
+
+[rubriques.autres_charges_exploitation]
+libelle = "Autres charges de gestion courante"
+nature = "charge"
+racines = [
+  { racine = "65", commentaire = "Autres charges de gestion courante (le 655 est capté par sa propre rubrique)" },
+]
+
+# =============================================================================
+# RUBRIQUES — QUOTES-PARTS (entre résultat d'exploitation et RCAI)
+# =============================================================================
+
+[rubriques.quote_part_benefice_commun]
+libelle = "Quotes-parts de résultat sur opérations faites en commun (produits)"
+nature = "produit"
+racines = [
+  { racine = "755", commentaire = "Bénéfice attribué ou perte transférée" },
+]
+
+[rubriques.quote_part_perte_commune]
+libelle = "Quotes-parts de résultat sur opérations faites en commun (charges)"
+nature = "charge"
+racines = [
+  { racine = "655", commentaire = "Bénéfice transféré ou perte supportée" },
+]
+
+# =============================================================================
+# RUBRIQUES — RÉSULTAT FINANCIER (intégré au RCAI)
+# =============================================================================
+
+[rubriques.produits_financiers]
+libelle = "Produits financiers encaissables"
+nature = "produit"
+racines = [
+  { racine = "76", commentaire = "Produits financiers (participations, intérêts, gains de change, escomptes obtenus…)" },
+]
+
+[rubriques.reprises_financieres]
+libelle = "Reprises sur dépréciations et provisions financières"
+nature = "produit"
+racines = [
+  { racine = "786", commentaire = "Reprises financières (non encaissables)" },
+]
+
+[rubriques.transferts_charges_financieres]
+libelle = "Transferts de charges financières"
+nature = "produit"
+racines = [
+  { racine = "796", commentaire = "Transferts de charges financières (comptés encaissables dans la CAF)" },
+]
+
+[rubriques.charges_financieres]
+libelle = "Charges financières décaissables"
+nature = "charge"
+racines = [
+  { racine = "66", commentaire = "Charges financières (intérêts, pertes de change, escomptes accordés…)" },
+]
+
+[rubriques.dotations_financieres]
+libelle = "Dotations financières aux amortissements, dépréciations et provisions"
+nature = "charge"
+racines = [
+  { racine = "686", commentaire = "Dotations financières (non décaissables)" },
+]
+
+# =============================================================================
+# RUBRIQUES — RÉSULTAT EXCEPTIONNEL
+# =============================================================================
+
+[rubriques.produits_exceptionnels_encaissables]
+libelle = "Produits exceptionnels encaissables"
+nature = "produit"
+racines = [
+  { racine = "771", commentaire = "Produits exceptionnels sur opérations de gestion" },
+  { racine = "772", commentaire = "Produits sur exercices antérieurs (à la disposition des entités), encaissables" },
+  { racine = "778", commentaire = "Autres produits exceptionnels" },
+]
+
+[rubriques.produits_cession_actifs]
+libelle = "Produits des cessions d'éléments d'actif"
+nature = "produit"
+racines = [
+  { racine = "775", commentaire = "Prix de cession des immobilisations (retiré dans la CAF additive)" },
+]
+
+[rubriques.quote_part_subventions_investissement]
+libelle = "Quote-part des subventions d'investissement virée au résultat"
+nature = "produit"
+racines = [
+  { racine = "777", commentaire = "Produit calculé, non encaissable (retiré dans la CAF additive)" },
+]
+
+[rubriques.reprises_exceptionnelles]
+libelle = "Reprises sur dépréciations et provisions exceptionnelles"
+nature = "produit"
+racines = [
+  { racine = "787", commentaire = "Reprises exceptionnelles (non encaissables)" },
+]
+
+[rubriques.transferts_charges_exceptionnelles]
+libelle = "Transferts de charges exceptionnelles"
+nature = "produit"
+racines = [
+  { racine = "797", commentaire = "Transferts de charges exceptionnelles (comptés encaissables dans la CAF)" },
+]
+
+[rubriques.charges_exceptionnelles_decaissables]
+libelle = "Charges exceptionnelles décaissables"
+nature = "charge"
+racines = [
+  { racine = "671", commentaire = "Charges exceptionnelles sur opérations de gestion" },
+  { racine = "672", commentaire = "Charges sur exercices antérieurs (à la disposition des entités), décaissables" },
+  { racine = "678", commentaire = "Autres charges exceptionnelles" },
+]
+
+[rubriques.valeur_comptable_actifs_cedes]
+libelle = "Valeurs comptables des éléments d'actif cédés"
+nature = "charge"
+racines = [
+  { racine = "675", commentaire = "VNC des immobilisations cédées, charge calculée (ajoutée dans la CAF additive)" },
+]
+
+[rubriques.dotations_exceptionnelles]
+libelle = "Dotations exceptionnelles aux amortissements, dépréciations et provisions"
+nature = "charge"
+racines = [
+  { racine = "687", commentaire = "Dotations exceptionnelles (non décaissables)" },
+]
+
+# =============================================================================
+# RUBRIQUES — PARTICIPATION ET IMPÔT
+# =============================================================================
+
+[rubriques.participation_salaries]
+libelle = "Participation des salariés aux résultats"
+nature = "charge"
+racines = [
+  { racine = "691", commentaire = "Participation des salariés" },
+]
+
+[rubriques.impots_benefices]
+libelle = "Impôts sur les bénéfices"
+nature = "charge"
+racines = [
+  { racine = "695", commentaire = "Impôts sur les bénéfices" },
+  { racine = "696", commentaire = "Suppléments d'impôt sur les sociétés liés aux distributions" },
+  { racine = "698", commentaire = "Intégration fiscale" },
+  { racine = "699", commentaire = "Produits — report en arrière des déficits (créditeur → diminue l'impôt)" },
+]
+
+# =============================================================================
+# RUBRIQUE SPÉCIALE — COMPTES GLOBAUX À VENTILER (anomalie bloquante)
+# =============================================================================
+# Ces racines courtes captent les comptes qui n'ont pas de sous-compte précis.
+# Comme la racine la plus longue l'emporte, 6097 va bien en marge commerciale ;
+# seuls 609, 6098 et les sous-comptes hors PCG (6090, 6093, 6099…) tombent ici.
+
+[rubriques.a_ventiler]
+libelle = "Comptes globaux à ventiler par sous-compte"
+nature = "a_ventiler"
+racines = [
+  { racine = "603",  commentaire = "Variation de stocks sans sous-compte : impossible de savoir si elle concerne les marchandises (6037) ou les approvisionnements (6031/6032) : utiliser le sous-compte" },
+  { racine = "608",  commentaire = "Frais accessoires non ventilés : utiliser 6087 (marchandises) ou 6081 à 6086" },
+  { racine = "609",  commentaire = "RRR obtenus non ventilés (dont 6098 « non affectés ») : utiliser 6097 ou 6091, 6092, 6094, 6095, 6096" },
+  { racine = "709",  commentaire = "RRR accordés sans sous-compte PCG : utiliser 7097 ou 7091, 7092, 7094, 7095, 7096, 7098" },
+]
+
+# =============================================================================
+# SOLDES INTERMÉDIAIRES DE GESTION (calculés dans cet ordre)
+# =============================================================================
+# "element" désigne une rubrique ci-dessus ou un SIG calculé plus haut.
+# "type" : "sig_pcg" = ligne du tableau des SIG du PCG ;
+#          "sous_total" = calcul intermédiaire ajouté pour la lisibilité, hors tableau PCG.
+
+[[sig]]
+code = "marge_commerciale"
+type = "sig_pcg"
+libelle = "Marge commerciale"
+composantes = [
+  { element = "ventes_marchandises",             signe = "+" },
+  { element = "cout_achat_marchandises_vendues", signe = "-" },
+]
+
+[[sig]]
+code = "production_exercice"
+type = "sig_pcg"
+libelle = "Production de l'exercice"
+composantes = [
+  { element = "production_vendue",      signe = "+" },
+  { element = "production_stockee",     signe = "+" },
+  { element = "production_immobilisee", signe = "+" },
+]
+
+[[sig]]
+code = "valeur_ajoutee"
+type = "sig_pcg"
+libelle = "Valeur ajoutée"
+composantes = [
+  { element = "marge_commerciale",   signe = "+" },
+  { element = "production_exercice", signe = "+" },
+  { element = "consommations_tiers", signe = "-" },
+]
+
+[[sig]]
+code = "excedent_brut_exploitation"
+type = "sig_pcg"
+libelle = "Excédent brut d'exploitation (EBE) ou insuffisance (IBE)"
+composantes = [
+  { element = "valeur_ajoutee",           signe = "+" },
+  { element = "subventions_exploitation", signe = "+" },
+  { element = "impots_taxes",             signe = "-" },
+  { element = "charges_personnel",        signe = "-" },
+]
+
+[[sig]]
+code = "resultat_exploitation"
+type = "sig_pcg"
+libelle = "Résultat d'exploitation"
+composantes = [
+  { element = "excedent_brut_exploitation",      signe = "+" },
+  { element = "reprises_exploitation",           signe = "+" },
+  { element = "transferts_charges_exploitation", signe = "+" },
+  { element = "autres_produits_exploitation",    signe = "+" },
+  { element = "dotations_exploitation",          signe = "-" },
+  { element = "autres_charges_exploitation",     signe = "-" },
+]
+
+[[sig]]
+code = "resultat_financier"
+type = "sous_total"   # PAS un SIG du tableau PCG : sous-total ajouté pour la lisibilité. Il ne change pas le RCAI.
+libelle = "Résultat financier (produits financiers − charges financières)"
+composantes = [
+  { element = "produits_financiers",            signe = "+" }, # 76
+  { element = "reprises_financieres",           signe = "+" }, # 786
+  { element = "transferts_charges_financieres", signe = "+" }, # 796
+  { element = "charges_financieres",            signe = "-" }, # 66
+  { element = "dotations_financieres",          signe = "-" }, # 686
+]
+
+[[sig]]
+code = "resultat_courant_avant_impot"
+type = "sig_pcg"
+libelle = "Résultat courant avant impôts (RCAI)"
+composantes = [
+  { element = "resultat_exploitation",      signe = "+" },
+  { element = "quote_part_benefice_commun", signe = "+" }, # 755
+  { element = "quote_part_perte_commune",   signe = "-" }, # 655
+  { element = "resultat_financier",         signe = "+" }, # = 76 + 786 + 796 − 66 − 686, mêmes comptes qu'avant
+]
+
+[[sig]]
+code = "resultat_exceptionnel"
+type = "sig_pcg"
+libelle = "Résultat exceptionnel"
+composantes = [
+  { element = "produits_exceptionnels_encaissables",   signe = "+" },
+  { element = "produits_cession_actifs",               signe = "+" },
+  { element = "quote_part_subventions_investissement", signe = "+" },
+  { element = "reprises_exceptionnelles",              signe = "+" },
+  { element = "transferts_charges_exceptionnelles",    signe = "+" },
+  { element = "charges_exceptionnelles_decaissables",  signe = "-" },
+  { element = "valeur_comptable_actifs_cedes",         signe = "-" },
+  { element = "dotations_exceptionnelles",             signe = "-" },
+]
+
+[[sig]]
+code = "resultat_net"
+type = "sig_pcg"
+libelle = "Résultat net de l'exercice"
+composantes = [
+  { element = "resultat_courant_avant_impot", signe = "+" },
+  { element = "resultat_exceptionnel",        signe = "+" },
+  { element = "participation_salaries",       signe = "-" },
+  { element = "impots_benefices",             signe = "-" },
+]
+
+# =============================================================================
+# CAPACITÉ D'AUTOFINANCEMENT
+# =============================================================================
+
+[caf.soustractive]
+libelle = "CAF — méthode soustractive (à partir de l'EBE)"
+composantes = [
+  { element = "excedent_brut_exploitation",          signe = "+" },
+  { element = "transferts_charges_exploitation",     signe = "+" }, # 791 compté encaissable
+  { element = "autres_produits_exploitation",        signe = "+" }, # 75 hors 755
+  { element = "autres_charges_exploitation",         signe = "-" }, # 65 hors 655
+  { element = "quote_part_benefice_commun",          signe = "+" }, # 755
+  { element = "quote_part_perte_commune",            signe = "-" }, # 655
+  { element = "produits_financiers",                 signe = "+" }, # 76 (hors 786)
+  { element = "transferts_charges_financieres",      signe = "+" }, # 796 compté encaissable
+  { element = "charges_financieres",                 signe = "-" }, # 66 (hors 686)
+  { element = "produits_exceptionnels_encaissables", signe = "+" }, # 771, 772, 778 (hors 775, 777, 787)
+  { element = "transferts_charges_exceptionnelles",  signe = "+" }, # 797 compté encaissable
+  { element = "charges_exceptionnelles_decaissables", signe = "-" }, # 671, 672, 678 (hors 675, 687)
+  { element = "participation_salaries",              signe = "-" }, # 691
+  { element = "impots_benefices",                    signe = "-" }, # 695, 696, 698, 699
+]
+
+[caf.additive]
+libelle = "CAF — méthode additive (à partir du résultat net)"
+composantes = [
+  { element = "resultat_net",                          signe = "+" },
+  { element = "dotations_exploitation",                signe = "+" }, # 681
+  { element = "dotations_financieres",                 signe = "+" }, # 686
+  { element = "dotations_exceptionnelles",             signe = "+" }, # 687
+  { element = "reprises_exploitation",                 signe = "-" }, # 781
+  { element = "reprises_financieres",                  signe = "-" }, # 786
+  { element = "reprises_exceptionnelles",              signe = "-" }, # 787
+  { element = "valeur_comptable_actifs_cedes",         signe = "+" }, # 675
+  { element = "produits_cession_actifs",               signe = "-" }, # 775
+  { element = "quote_part_subventions_investissement", signe = "-" }, # 777
+]

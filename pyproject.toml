@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "controle-financier"
+version = "0.1.0"
+description = "Couche de contrôle déterministe : balance, SIG, CAF, contrôles croisés"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []   # bibliothèque standard uniquement (pytest sert seulement aux tests)
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]   # les tests fonctionnent même avant « pip install -e . »
+testpaths = ["tests"]
