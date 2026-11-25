@@ -33,6 +33,14 @@ _MONTANT_POSITIF = {"type": "string", "pattern": "^\\d+\\.\\d{2}$"}
 _MONTANT_SIGNE = {"type": "string", "pattern": "^-?\\d+\\.\\d{2}$"}
 _TEXTE = {"type": "string"}
 
+# Description courte : un champ qui demanderait un raisonnement détaillé peut provoquer
+# un refus « reasoning_extraction » (documentation, sortie structurée). On demande donc
+# une explication brève qui cite la preuve, rien de plus.
+_JUSTIFICATION = {
+    "type": "string",
+    "description": "Explication courte (une ou deux phrases) qui cite l'indice trouvé dans la preuve.",
+}
+
 
 def _objet(proprietes: dict) -> dict:
     """Objet strict : tous les champs obligatoires, aucun champ en plus."""
@@ -55,7 +63,7 @@ _VENTILER = _objet({
         "items": _objet({"compte": _COMPTE, "debit": _MONTANT_POSITIF, "credit": _MONTANT_POSITIF}),
     },
     "preuves": {"type": "array", "minItems": 1, "items": _PREUVE},
-    "justification": _TEXTE,
+    "justification": _JUSTIFICATION,
 })
 
 _RECLASSER = _objet({
@@ -65,7 +73,7 @@ _RECLASSER = _objet({
     "compte_cible": _COMPTE,
     "montant": _MONTANT_SIGNE,                # solde du compte source (débit − crédit)
     "preuves": {"type": "array", "minItems": 1, "items": _PREUVE},
-    "justification": _TEXTE,
+    "justification": _JUSTIFICATION,
 })
 
 SCHEMA_PROPOSITION: dict = _objet({
@@ -133,20 +141,28 @@ class Proposition:
 _TYPES = {"object": dict, "array": list, "string": str, "integer": int}
 
 
+def _normaliser(valeur):
+    """Forme normalisée d'une valeur d'enum / const : la documentation (sortie structurée,
+    « Invalid outputs ») indique que la CASSE des valeurs enum n'est pas garantie.
+    On compare donc sans tenir compte de la casse, et on enregistre la forme normalisée."""
+    return valeur.strip().lower() if isinstance(valeur, str) else valeur
+
+
 def _valider(valeur, schema: dict, chemin: str) -> list[str]:
     """Erreurs de forme (liste vide si conforme). minItems n'est PAS contrôlé ici :
     les listes vides sont traitées par les garde-fous (G6 pour la répartition,
     G9 pour les preuves), avec un motif précis."""
     if "anyOf" in schema:
-        if isinstance(valeur, dict) and valeur.get("type") in ("ventiler", "reclasser"):
-            branche = _VENTILER if valeur["type"] == "ventiler" else _RECLASSER
+        type_op = _normaliser(valeur.get("type")) if isinstance(valeur, dict) else None
+        if type_op in ("ventiler", "reclasser"):
+            branche = _VENTILER if type_op == "ventiler" else _RECLASSER
             return _valider(valeur, branche, chemin)
         return [f"{chemin} : opération de type « {valeur.get('type') if isinstance(valeur, dict) else valeur} » "
                 "inconnue (seules « ventiler » et « reclasser » existent)"]
     attendu = _TYPES[schema["type"]]
     if not isinstance(valeur, attendu) or (attendu is int and isinstance(valeur, bool)):
         return [f"{chemin} : {schema['type']} attendu"]
-    if "const" in schema and valeur != schema["const"]:
+    if "const" in schema and _normaliser(valeur) != _normaliser(schema["const"]):
         return [f"{chemin} : « {schema['const']} » attendu"]
     if "pattern" in schema and not re.fullmatch(schema["pattern"].strip("^$"), valeur):
         return [f"{chemin} : « {valeur} » ne respecte pas le format {schema['pattern']}"]
@@ -179,7 +195,7 @@ def lire_proposition(donnees) -> tuple[Proposition | None, list[str]]:
     try:
         for op in donnees["operations"]:
             preuves = tuple(Preuve(p["ligne"], p["numero_compte"], p["libelle"]) for p in op["preuves"])
-            if op["type"] == "ventiler":
+            if _normaliser(op["type"]) == "ventiler":   # « Ventiler » → enregistré comme Ventiler
                 operations.append(Ventiler(
                     op["anomalie"], op["compte_source"],
                     tuple(Part(p["compte"], _montant(p["debit"]), _montant(p["credit"])) for p in op["repartition"]),

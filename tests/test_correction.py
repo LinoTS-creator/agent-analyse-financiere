@@ -624,3 +624,71 @@ def test_tous_les_motifs_d_un_meme_essai_sont_listes(tmp_path, source):
     assert {"JUSTIFICATION_VIDE", "PREUVE_INTROUVABLE", "CIBLE_NON_AUTORISEE", "SOMME_CREDIT_DIFFERENTE",
             "TOTAL_CREDIT_MODIFIE", "ANOMALIE_DECLAREE_INCONNUE", "ANOMALIE_DISPARUE_NON_DECLAREE"} <= set(codes(r))
     assert {"G2", "G3", "G4", "G6", "G9"} <= {m.garde_fou for m in r.motifs}
+
+
+# ==========================================================================
+# Compléments de documentation (sortie structurée, section « Invalid outputs »)
+# ==========================================================================
+
+
+@pytest.mark.parametrize("ecrit", ["Ventiler", "VENTILER", " ventiler "])
+def test_type_d_operation_insensible_a_la_casse_et_normalise(ecrit):
+    # La casse des valeurs enum / const n'est pas garantie : « Ventiler » est accepté…
+    p, erreurs = lire_proposition(proposition({**ventiler_609(), "type": ecrit}))
+    assert erreurs == []
+    from controle_financier.correction.schema import Ventiler
+
+    assert isinstance(p.operations[0], Ventiler)            # …et enregistré sous la forme normalisée
+
+
+def test_type_reclasser_en_majuscules_accepte(tmp_path, source):
+    r = evaluer(tmp_path, source, proposition({**reclasser_600(), "type": "Reclasser"}))
+    assert r.statut == "acceptee"
+
+
+def test_type_inconnu_reste_refuse_quelle_que_soit_la_casse():
+    p, erreurs = lire_proposition(proposition({**ventiler_609(), "type": "Modifier_Montant"}))
+    assert p is None and any("Modifier_Montant" in e for e in erreurs)
+
+
+def test_description_de_la_justification_demande_une_explication_courte():
+    # Un champ qui demande un raisonnement pas à pas peut provoquer un refus reasoning_extraction.
+    for branche in SCHEMA_PROPOSITION["properties"]["operations"]["items"]["anyOf"]:
+        description = branche["properties"]["justification"]["description"].lower()
+        assert "courte" in description
+        assert not any(mot in description for mot in ("étape", "pas à pas", "raisonnement", "réfléchis", "détaill"))
+
+
+# ==========================================================================
+# Succès = plus aucune bloquante ET les deux contrôles croisés « conforme »
+# ==========================================================================
+
+
+def test_succes_quand_plus_aucune_bloquante_et_deux_controles_conformes(tmp_path, source):
+    from controle_financier.correction.garde_fous import est_succes
+
+    r = evaluer(tmp_path, source, proposition(ventiler_609(), reclasser_600()))
+    assert not [a for a in r.controle_apres["anomalies"] if a["gravite"] == "bloquante"]
+    assert {c["code"]: c["statut"] for c in r.controle_apres["controles_croises"]} == {
+        "resultat_net": "conforme", "caf": "conforme",
+    }
+    assert est_succes(r.controle_apres)
+
+
+def test_correction_partielle_acceptee_mais_pas_un_succes(tmp_path, source):
+    from controle_financier.correction.garde_fous import est_succes
+
+    r = evaluer(tmp_path, source, proposition(ventiler_609()))      # le 600 non classé reste
+    assert r.statut == "acceptee"
+    assert {c["statut"] for c in r.controle_apres["controles_croises"]} == {"non_concluant"}
+    assert not est_succes(r.controle_apres)
+
+
+@pytest.mark.parametrize("statut", ["non_conforme", "non_concluant", "non_execute"])
+def test_sans_bloquante_mais_controle_non_conforme_pas_un_succes(statut):
+    from controle_financier.correction.garde_fous import est_succes
+
+    controle = {"anomalies": [], "controles_croises": [
+        {"code": "resultat_net", "statut": "conforme"}, {"code": "caf", "statut": statut},
+    ]}
+    assert not est_succes(controle)

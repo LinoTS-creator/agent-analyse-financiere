@@ -230,6 +230,71 @@ SIG « résultat net ». Référentiel : `PCG_historique` (avec 79 et 675/775).
 Version actuelle : `0.5-valide-structure` (passera à `1.0` après des tests
 verts sur un exercice corrigé).
 
+## Boucle de correction (étape 2) — `controle_financier.correction`
+
+Principe : les agents IA **proposent** ; Python **valide, applique sur une copie,
+recontrôle et décide**. Le fichier source n'est jamais écrit.
+
+### Opérations (lot 2) — `correction/schema.py`
+
+Deux opérations seulement (pas de `modifier_montant` en version 1) :
+
+| Opération | Champs | Effet sur la copie |
+|---|---|---|
+| `ventiler` | `anomalie`, `compte_source`, `repartition` [{`compte`, `debit`, `credit`}], `preuves`, `justification` | la ligne source est retirée ; son débit et son crédit sont répartis |
+| `reclasser` | `anomalie`, `compte_source`, `compte_cible`, `montant` (solde, débit − crédit), `preuves`, `justification` | la ligne source est retirée ; tout son débit et son crédit vont sur la cible |
+
+La proposition contient aussi `anomalies_resolues_attendues` (identifiants
+stables) et `questions` (pour un humain, quand il n'y a pas d'indice dans les
+données). Une preuve = `ligne`, `numero_compte`, `libelle` d'une ligne existante.
+
+- **Compte cible existant** : sa ligne est modifiée (débit et crédit avant/après
+  conservés). **Absent** : créé seulement s'il figure dans la liste fermée des
+  cibles, avec le libellé imposé « Créé par correction depuis <compte source> ».
+- **Schéma** conforme aux limites de la documentation officielle (sortie
+  structurée, sections « JSON Schema limitations » et « Schema complexity
+  limits » de https://platform.claude.com/docs/en/build-with-claude/structured-outputs.md) :
+  objets stricts, aucun champ optionnel, une seule union, montants en texte.
+- **Casse des enum** non garantie par l'API (section « Invalid outputs ») :
+  `"Ventiler"` est accepté et enregistré sous la forme normalisée `ventiler`.
+- **`justification`** : sa description demande une **explication courte** qui
+  cite la preuve, jamais un raisonnement détaillé (risque de refus
+  `reasoning_extraction`, même section).
+
+### Garde-fous G1 à G9 — `correction/garde_fous.py`
+
+Une proposition est refusée dès qu'un garde-fou produit un motif ; **tous les
+motifs d'un essai sont listés**. Invariants vérifiés **sans tolérance**.
+
+| G | Garde-fou | Refus si… |
+|---|---|---|
+| G1 | Configuration intouchable | l'empreinte SHA-256 du TOML change, ou la proposition contient un champ hors schéma |
+| G2 | Prévision | `anomalies_resolues_attendues` ≠ anomalies réellement disparues (dans un sens ou dans l'autre), ou cite une anomalie inconnue |
+| G3 | Totaux | le total des débits ou des crédits change, même d'un centime |
+| G4 | Périmètre | anomalie inconnue ou non autorisée, type d'opération incohérent, compte source ≠ compte de l'anomalie, cible hors liste, création hors liste fermée, **changement de classe** (résultat ↔ bilan, 6 ↔ 7), montant ≠ solde de la source, compte touché deux fois |
+| G5 | Fichier source | la copie vise la source, une copie existe déjà, ou l'empreinte de la source change |
+| G6 | Forme | hors schéma, justification vide, répartition vide/répétée/nulle, trop d'opérations |
+| G7 | Résultat net | classe 7 − classe 6 change (même d'un centime), ou le contrôle croisé est `non_conforme` après correction (`non_concluant` accepté : une autre bloquante peut rester) |
+| G8 | Intégrité de la copie | la copie relue ≠ source + opérations déclarées, ou un libellé de création n'est pas le libellé imposé |
+| G9 | Preuve | aucune preuve, ou preuve qui ne correspond à aucune ligne (n° de ligne, compte et libellé exacts) |
+
+**Note sur G8 :** G8 contrôle l'**intégrité de la copie**. La protection contre
+l'injection (libellés de la balance transmis aux agents comme des **données**,
+dans un bloc délimité) sera faite au **lot 5** ; le test du **libellé piégé**
+sera écrit au **lot 4**.
+
+**Succès** (`est_succes`) : plus aucune anomalie bloquante **et** les deux
+contrôles croisés `conforme`. Une correction partielle peut être acceptée par
+les garde-fous sans être un succès.
+
+### À faire aux lots suivants
+
+- **Lot 4** : une réponse avec `stop_reason: "max_tokens"` peut être incomplète
+  (section « Invalid outputs ») : elle compte comme un **essai échoué**, avec
+  motif journalisé. Test du libellé piégé.
+- **Lot 5** : injection (bloc délimité), masquage des tiers, vérification des
+  autres paramètres de l'API dans la documentation.
+
 ## Limites connues
 
 - Les **comptes de bilan** (classes 1 à 5) ne sont pas contrôlés (sens normal,

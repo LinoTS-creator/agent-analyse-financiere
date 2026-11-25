@@ -400,3 +400,12 @@ def evaluer_proposition(source: Path, chemin_config: Path, donnees, destination:
         tuple(motifs), copie, tuple(modifications), controle_avant, controle_apres,
         disparues, apparues, proposition,
     )
+
+
+def est_succes(controle: dict) -> bool:
+    """Une correction est un SUCCÈS seulement si plus aucune anomalie n'est bloquante
+    ET les deux contrôles croisés (résultat net, CAF) sont « conforme ».
+    Un contrôle « non_concluant » ou « non_execute » n'est jamais un succès."""
+    bloquantes = [a for a in controle["anomalies"] if a["gravite"] == "bloquante"]
+    statuts = {c["code"]: c["statut"] for c in controle["controles_croises"]}
+    return not bloquantes and statuts == {"resultat_net": "conforme", "caf": "conforme"}
