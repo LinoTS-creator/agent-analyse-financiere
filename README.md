@@ -176,8 +176,18 @@ anomalies         [ { identifiant, code, gravite, compte, attendu, obtenu, ecart
   ```
 
   Chaque code d'anomalie a exactement un type d'action (liste fermée, même
-  règle que la gravité). `MONTANT_ILLISIBLE`, `MONTANT_NEGATIF`,
-  `BALANCE_DESEQUILIBREE` et `COMPTE_EN_DOUBLE` sont en `ESCALADER`.
+  règle que la gravité).
+
+  **Deux notions distinctes :** le **type d'action dit ce qu'il faut faire** ;
+  **`correction_par_agent_autorisee` dit qui le fait** (un agent, ou un humain).
+
+  - `ESCALADER` est **réservé aux problèmes qu'aucune correction des données ne
+    peut régler** : exactement `FICHIER_ILLISIBLE`, `FICHIER_VIDE`,
+    `CONFIG_INVALIDE`, `CONFIG_CONFLIT_RACINE`, `BALANCE_DEJA_CLOTUREE`,
+    `AUCUN_FLUX_GESTION`, `ECART_CONTROLE_CROISE`, `ERREUR_INTERNE`.
+  - `MONTANT_ILLISIBLE`, `MONTANT_NEGATIF`, `BALANCE_DESEQUILIBREE` et
+    `COMPTE_EN_DOUBLE` sont en `VERIFIER_SAISIE` (c'est une donnée à vérifier),
+    avec `correction_par_agent_autorisee = false` (un humain vérifie, pas un agent).
 
 - **`sig` et `caf` valent `null` dès qu'une anomalie est bloquante.**
 - `type` d'un SIG : `sig_pcg` (ligne du tableau du PCG) ou `sous_total`

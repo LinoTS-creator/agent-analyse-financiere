@@ -42,12 +42,12 @@ CATALOGUE_ACTIONS: dict[str, TypeAction] = {
     "EN_TETE_AMBIGU":              TypeAction.VERIFIER_SAISIE,
     "LIGNE_INCOMPLETE":            TypeAction.COMPLETER,
     "NUMERO_COMPTE_INVALIDE":      TypeAction.COMPLETER,
-    "MONTANT_ILLISIBLE":           TypeAction.ESCALADER,       # décision de l'utilisateur
-    "MONTANT_NEGATIF":             TypeAction.ESCALADER,       # décision de l'utilisateur
-    "COMPTE_EN_DOUBLE":            TypeAction.ESCALADER,       # décision de l'utilisateur
+    "MONTANT_ILLISIBLE":           TypeAction.VERIFIER_SAISIE, # type = quoi faire ; autorisation agent = false (actions.py)
+    "MONTANT_NEGATIF":             TypeAction.VERIFIER_SAISIE, # type = quoi faire ; autorisation agent = false (actions.py)
+    "COMPTE_EN_DOUBLE":            TypeAction.VERIFIER_SAISIE, # type = quoi faire ; autorisation agent = false (actions.py)
     "LIGNE_A_ZERO":                TypeAction.AUCUNE,
     # Équilibre et état de la balance
-    "BALANCE_DESEQUILIBREE":       TypeAction.ESCALADER,       # décision de l'utilisateur
+    "BALANCE_DESEQUILIBREE":       TypeAction.VERIFIER_SAISIE, # type = quoi faire ; autorisation agent = false (actions.py)
     "BALANCE_DEJA_CLOTUREE":       TypeAction.ESCALADER,
     "SOLDE_COMPTE_12":             TypeAction.VERIFIER_SAISIE,
     "AUCUN_FLUX_GESTION":          TypeAction.ESCALADER,

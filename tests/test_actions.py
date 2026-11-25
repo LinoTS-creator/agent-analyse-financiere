@@ -55,11 +55,12 @@ def test_code_inconnu_sans_action_refuse():
 @pytest.mark.parametrize(
     "code, attendu",
     [
-        # Décisions de l'utilisateur
-        ("MONTANT_ILLISIBLE", TypeAction.ESCALADER),
-        ("MONTANT_NEGATIF", TypeAction.ESCALADER),
-        ("BALANCE_DESEQUILIBREE", TypeAction.ESCALADER),
-        ("COMPTE_EN_DOUBLE", TypeAction.ESCALADER),
+        # Règle corrigée par l'utilisateur : le type dit QUOI faire (vérifier la saisie),
+        # correction_par_agent_autorisee dit QUI le fait (pas un agent).
+        ("MONTANT_ILLISIBLE", TypeAction.VERIFIER_SAISIE),
+        ("MONTANT_NEGATIF", TypeAction.VERIFIER_SAISIE),
+        ("BALANCE_DESEQUILIBREE", TypeAction.VERIFIER_SAISIE),
+        ("COMPTE_EN_DOUBLE", TypeAction.VERIFIER_SAISIE),
         # Plan validé
         ("COMPTE_A_VENTILER", TypeAction.VENTILER),
         ("COMPTE_NON_CLASSE", TypeAction.RECLASSER),
@@ -160,11 +161,20 @@ def test_action_reclasser_classe_7_ne_propose_que_la_classe_7():
 
 
 @pytest.mark.parametrize("code", ["MONTANT_ILLISIBLE", "MONTANT_NEGATIF", "BALANCE_DESEQUILIBREE", "COMPTE_EN_DOUBLE"])
-def test_codes_escalades_jamais_corrigeables_par_un_agent(code):
+def test_verification_de_saisie_jamais_corrigeable_par_un_agent(code):
     a = creer_anomalie(code, "Message.", compte="607", obtenu=Decimal("5"))
     s = action_suggeree(a, CONFIG)
-    assert s["type"] == "ESCALADER"
+    assert s["type"] == "VERIFIER_SAISIE"
     assert (s["comptes_cibles_possibles"], s["contraintes"], s["correction_par_agent_autorisee"]) == ([], [], False)
+
+
+def test_escalader_exactement_les_8_codes_qu_aucune_correction_des_donnees_ne_regle():
+    # Liste recopiée de la règle de l'utilisateur.
+    escalades = {code for code, t in CATALOGUE_ACTIONS.items() if t is TypeAction.ESCALADER}
+    assert escalades == {
+        "FICHIER_ILLISIBLE", "FICHIER_VIDE", "CONFIG_INVALIDE", "CONFIG_CONFLIT_RACINE",
+        "BALANCE_DEJA_CLOTUREE", "AUCUN_FLUX_GESTION", "ECART_CONTROLE_CROISE", "ERREUR_INTERNE",
+    }
 
 
 def test_avertissement_jamais_corrigeable_en_version_1():
