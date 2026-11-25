@@ -341,3 +341,56 @@ def test_refus_journalise_avec_tous_ses_motifs(tmp_path):
     motifs = lire_journal(j.dossier)[-1]["donnees"]["motifs"]
     assert {m["code"] for m in motifs} == {"JUSTIFICATION_VIDE", "ANOMALIE_DISPARUE_NON_DECLAREE"}
     assert all(set(m) == {"garde_fou", "code", "operation", "message"} for m in motifs)
+
+
+# ==========================================================================
+# Fin obligatoire et ancrage externe (début du lot 4)
+# ==========================================================================
+
+
+def test_journal_complet_se_termine_par_succes_escalade_ou_erreur(tmp_path):
+    d = trois_evenements(tmp_path).dossier                     # se termine par « escalade »
+    assert verifier_journal(d, complet=True) == []
+
+
+def test_journal_tronque_detecte_quand_complet_exige(tmp_path):
+    d = trois_evenements(tmp_path).dossier
+    reecrire(d, lignes(d)[:2])                                  # « escalade » coupée
+    assert verifier_journal(d) == []                            # la chaîne seule ne le voit pas…
+    assert any("journal incomplet" in p for p in verifier_journal(d, complet=True))   # …l'exigence de fin, si
+
+
+def recalculer_toute_la_chaine(dossier):
+    """Falsification VOLONTAIRE : on modifie une ligne PUIS on recalcule toutes les empreintes."""
+    from controle_financier.correction.journal import _empreinte_evenement
+
+    evts = lire_journal(dossier)
+    evts[1]["donnees"]["statut_global"] = "ok"                  # le mensonge
+    precedente = EMPREINTE_INITIALE
+    for e in evts:
+        e["empreinte_precedente"] = precedente
+        e["empreinte"] = _empreinte_evenement(e)
+        precedente = e["empreinte"]
+    reecrire(dossier, [canonique(e) for e in evts])
+
+
+def test_falsification_avec_recalcul_non_detectee_par_la_chaine_seule_mais_par_l_ancrage(tmp_path):
+    j = trois_evenements(tmp_path)
+    ancre = lire_journal(j.dossier)[-1]["empreinte"]           # écrite dans le rapport, hors du journal
+    recalculer_toute_la_chaine(j.dossier)
+    assert lire_journal(j.dossier)[1]["donnees"]["statut_global"] == "ok"
+    assert verifier_journal(j.dossier, complet=True) == []     # chaîne cohérente : la falsification passe…
+    problemes = verifier_journal(j.dossier, complet=True, ancre=ancre)
+    assert any("ancrage externe" in p for p in problemes)       # …mais l'ancrage la détecte
+
+
+def test_ancrage_correct_aucun_probleme(tmp_path):
+    j = trois_evenements(tmp_path)
+    assert verifier_journal(j.dossier, complet=True, ancre=lire_journal(j.dossier)[-1]["empreinte"]) == []
+
+
+def test_journal_prolonge_apres_le_rapport_detecte_par_l_ancrage(tmp_path):
+    j = trois_evenements(tmp_path)
+    ancre = lire_journal(j.dossier)[-1]["empreinte"]
+    j.ajouter("erreur", motif="ajout après le rapport")
+    assert any("ancrage externe" in p for p in verifier_journal(j.dossier, ancre=ancre))

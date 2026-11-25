@@ -131,9 +131,47 @@ def _references(valeur):
             yield from _references(v)
 
 
-def verifier_journal(dossier: Path) -> list[str]:
-    """Problèmes d'intégrité du journal (liste vide = intègre)."""
+TYPES_FINAUX = ("succes", "escalade", "erreur")
+
+
+def verifier_journal(dossier: Path, *, complet: bool = False, ancre: str | None = None) -> list[str]:
+    """Problèmes d'intégrité du journal (liste vide = intègre).
+
+    complet=True : le journal doit se terminer par « succes », « escalade » ou « erreur »
+                   (un journal dont on a coupé la fin est alors détecté).
+    ancre        : empreinte du dernier événement, lue HORS du journal (rapport de sortie,
+                   dossier d'escalade). Sans clé, la chaîne seule ne détecte pas une
+                   falsification volontaire avec recalcul de toutes les empreintes ;
+                   l'ancrage externe, si.
+    """
     dossier = Path(dossier)
+    problemes_fin = _verifier_fin(dossier, complet, ancre)
+    return _verifier_chaine(dossier) + problemes_fin
+
+
+def _verifier_fin(dossier: Path, complet: bool, ancre: str | None) -> list[str]:
+    if not complet and ancre is None:
+        return []
+    try:
+        evenements = lire_journal(dossier)
+    except (OSError, json.JSONDecodeError):
+        return []                      # déjà signalé par la vérification de la chaîne
+    dernier = evenements[-1] if evenements else None
+    problemes = []
+    if complet and (dernier is None or dernier.get("type") not in TYPES_FINAUX):
+        problemes.append(
+            "journal incomplet : il doit se terminer par « succes », « escalade » ou « erreur » "
+            f"(dernier événement : {dernier.get('type') if dernier else 'aucun'})"
+        )
+    if ancre is not None and (dernier is None or dernier.get("empreinte") != ancre):
+        problemes.append(
+            "ancrage externe non respecté : l'empreinte du dernier événement ne correspond pas à celle "
+            "du rapport (journal falsifié, tronqué ou prolongé)"
+        )
+    return problemes
+
+
+def _verifier_chaine(dossier: Path) -> list[str]:
     try:
         lignes = (dossier / NOM_JOURNAL).read_text(encoding="utf-8").splitlines()
     except OSError as erreur:

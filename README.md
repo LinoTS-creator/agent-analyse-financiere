@@ -318,13 +318,88 @@ JSON canonique de l'événement sans ce champ).
   produit un journal **identique octet pour octet** (les chemins ne sont pas
   journalisés, seulement les noms de fichiers et leurs empreintes).
 
-### À faire aux lots suivants
+#### Ce que la chaîne garantit, et ce qu'elle ne garantit pas
 
-- **Lot 4** : une réponse avec `stop_reason: "max_tokens"` peut être incomplète
-  (section « Invalid outputs ») : elle compte comme un **essai échoué**, avec
-  motif journalisé. Test du libellé piégé.
-- **Lot 5** : injection (bloc délimité), masquage des tiers, vérification des
-  autres paramètres de l'API dans la documentation.
+| La chaîne SHA-256 détecte | Elle ne détecte PAS, sans ancrage |
+|---|---|
+| une modification accidentelle ou naïve d'une ligne (sans recalcul) | une falsification **volontaire** par quelqu'un qui modifie une ligne **puis recalcule toutes les empreintes suivantes** : la chaîne reste cohérente, car elle n'utilise aucune clé secrète |
+| une ligne supprimée, permutée ou ajoutée sans recalcul | la suppression de la **fin** du journal (la chaîne restante est valide) |
+| un objet (requête, réponse, contrôle) modifié ou absent | |
+
+Deux protections complètent la chaîne (`verifier_journal(..., complet=True, ancre=...)`) :
+
+- **Fin obligatoire** (`complet=True`) : un journal complet se termine par
+  `succes`, `escalade` ou `erreur`.
+- **Ancrage externe** (`ancre=...`) : l'empreinte du dernier événement est
+  écrite **hors du journal**, dans `rapport.json` et dans le dossier d'escalade.
+  Une falsification avec recalcul, une fin coupée ou un ajout après coup
+  changent cette empreinte : l'ancrage le détecte (testé).
+
+L'ancrage n'est fiable que si le rapport est conservé ailleurs que le journal
+(ou transmis à un tiers). **Évolution possible** : signer chaque empreinte avec
+une clé secrète (**HMAC**), pour qu'un recalcul sans la clé soit impossible.
+
+### Boucle complète (lot 4) — `correction/boucle.py`, `correction/factice.py`
+
+`corriger(source, configuration, dossier, agent, ParametresBoucle(run_id, date,
+max_essais=3, plafond_tokens=200_000))`. Python orchestre et décide seul :
+
+1. contrôle initial ; rien de bloquant → `succes` (`aucune_correction_necessaire`) ;
+   bloquantes mais aucune corrigeable par un agent → `escalade` ;
+2. pour chaque essai (au plus 3) : **analyste** → plan ; **correcteur** →
+   proposition ; garde-fous G1 à G9 sur une copie ; si acceptée, **agent de
+   cohérence** (« non conforme » refuse ; « conforme » ne suffit pas) ;
+3. **règle de progrès** : une copie qui crée une **nouvelle anomalie bloquante**
+   ou qui n'en résout **aucune** est **annulée** (retour à la balance précédente) ;
+4. **succès** seulement si `est_succes` est vrai ; après 3 essais sans succès :
+   **escalade** avec un dossier complet (`escalade/dossier.json`).
+
+| Situation | Effet |
+|---|---|
+| `stop_reason: "refusal"` | escalade directe (`refus_du_modele`), sans rapporteur |
+| `stop_reason: "max_tokens"` | essai échoué, motif `REPONSE_TRONQUEE_MAX_TOKENS` journalisé |
+| réponse qui n'est pas un objet JSON | essai échoué, motif `REPONSE_NON_JSON` |
+| plafond de tokens dépassé (entrée + sortie, tous rôles) | escalade (`plafond_tokens_depasse`), sans rapporteur |
+| proposition sans opération, avec questions | escalade (`questions_pour_un_humain`) |
+| exception imprévue | statut `erreur`, journalisé, jamais de traceback |
+
+Sorties, en chemins relatifs : `journal/`, `essai_<n>/balance.csv`,
+`rapport.json` (statut, raison, balance corrigée et son empreinte, tokens,
+**ancre**) et, en cas d'escalade, `escalade/dossier.json` (source et
+configuration par leurs empreintes, chaque essai avec sa copie, ses
+modifications avant/après et ses motifs, anomalies restantes avec leur
+`action_suggeree`, questions, synthèse du rapporteur, ancre).
+
+**AgentFactice** : agent scripté par rôle pour les tests (réponses dans
+l'ordre ; dict, texte brut, `ReponseAgent` pour simuler `refusal`/`max_tokens`,
+ou fonction de la requête pour un agent qui « obéit » à un libellé piégé).
+
+**Tests** (`tests/test_boucle.py`) : chaque scénario est **rejoué depuis son
+journal** et comparé **octet pour octet** (journal, objets, rapport, dossier
+d'escalade, copies) ; l'empreinte du fichier source est vérifiée inchangée
+après chaque exécution. Scénarios : succès dès l'essai 1 ; succès à l'essai 2
+après un refus ; correction en deux essais ; 3 échecs puis escalade ; nouvelle
+anomalie → annulation ; oscillation (A casse B puis l'inverse) ; `refusal` ;
+`max_tokens` ; plafond ; cohérence non conforme ; questions ; et 14 agents
+qui se trompent exprès, plus le **libellé piégé** : l'instruction cachée
+arrive comme une simple donnée, l'agent naïf qui lui obéit est refusé à
+chaque essai.
+
+> La nouvelle anomalie et l'oscillation sont **simulées** (ajout d'une
+> anomalie dans le recontrôle) : les garde-fous G1 à G9 empêchent déjà les
+> opérations capables d'en créer une. La règle de progrès est une défense en
+> profondeur.
+
+### À faire au lot 5
+
+- Vrais agents par l'API (`claude-opus-5-5` pour analyste, correcteur et
+  cohérence ; un modèle moins cher pour le rapporteur ; version du SDK figée).
+- Injection : libellés transmis comme données dans un bloc délimité ;
+  masquage des tiers (401DUPONT → 401_T001), table de correspondance locale
+  jamais envoyée ; clé API lue dans une variable d'environnement.
+- Vérification préalable de chaque paramètre de l'API dans la documentation.
+- Aucun repli automatique vers un autre modèle ; tests marqués `api`, lancés
+  seulement avec l'accord de l'utilisateur.
 
 ## Limites connues
 
