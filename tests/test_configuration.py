@@ -26,7 +26,7 @@ def config():
 
 def test_configuration_reelle_chargee_sans_anomalie(config):
     assert config.referentiel == "PCG_historique"
-    assert config.version == "0.5-valide-structure"
+    assert config.version == "0.6-valide-structure"   # SEUL test qui vérifie le numéro exact
     assert config.sig_resultat_net == "resultat_net"
 
 
@@ -164,8 +164,18 @@ def test_racine_non_numerique_refusee(tmp_path):
 
 
 def test_rubrique_a_ventiler_interdite_dans_une_formule(tmp_path):
-    r = charger_texte(tmp_path, MINIMAL.replace('nature = "charge"', 'nature = "a_ventiler"'))
+    # « achats » devient « a_ventiler » AVEC des cibles valides (racine 601 d'une rubrique
+    # utilisable de même classe) : la seule cause d'échec est son usage dans la formule « marge ».
+    texte = MINIMAL.replace(
+        'nature = "charge"\nracines = [{ racine = "60", commentaire = "" }]',
+        'nature = "a_ventiler"\nracines = [{ racine = "60", cibles = ["601"], commentaire = "" }]\n'
+        '[rubriques.achats_mp]\nlibelle = "Achats MP"\nnature = "charge"\n'
+        'racines = [{ racine = "601", commentaire = "" }]',
+    )
+    assert 'cibles = ["601"]' in texte
+    r = charger_texte(tmp_path, texte)
     assert codes(r) == ["CONFIG_INVALIDE"]
+    assert "achats" in r.anomalies[0].message and "formule" in r.anomalies[0].message
 
 
 def test_methode_caf_absente_refusee(tmp_path):

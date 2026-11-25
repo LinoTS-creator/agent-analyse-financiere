@@ -1,7 +1,7 @@
 # =============================================================================
 # plan_sig.toml — Rattachement des comptes aux soldes intermédiaires de gestion
 # =============================================================================
-# Structure validée (version 0.5 : ajout de sens_normal puis de sig_resultat_net). Version 1.0 après tests verts sur l'exercice corrigé.
+# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083). Version 1.0 après tests verts sur l'exercice corrigé.
 #
 # Comment lire ce fichier
 # -----------------------
@@ -28,7 +28,7 @@
 # =============================================================================
 
 referentiel = "PCG_historique"          # PCG avant règlement ANC 2022-06 (avec 79 et 675/775). Une config "ANC_2022_06" pourra être ajoutée plus tard.
-version_configuration = "0.5-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
+version_configuration = "0.6-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
 
 [regles]
 classes_a_classer = ["6", "7"]                        # Classes dont chaque compte DOIT être rattaché à une rubrique.
@@ -113,7 +113,6 @@ racines = [
   { racine = "606",  commentaire = "Achats non stockés de matières et fournitures (eau, énergie, fournitures…)" },
   { racine = "6081", commentaire = "Frais accessoires d'achat — hors marchandises" },
   { racine = "6082", commentaire = "Frais accessoires d'achat — hors marchandises" },
-  { racine = "6083", commentaire = "Frais accessoires d'achat — hors marchandises" },
   { racine = "6084", commentaire = "Frais accessoires d'achat — hors marchandises" },
   { racine = "6085", commentaire = "Frais accessoires d'achat — hors marchandises" },
   { racine = "6086", commentaire = "Frais accessoires d'achat — hors marchandises" },
@@ -338,15 +337,20 @@ racines = [
 # Ces racines courtes captent les comptes qui n'ont pas de sous-compte précis.
 # Comme la racine la plus longue l'emporte, 6097 va bien en marge commerciale ;
 # seuls 609, 6098 et les sous-comptes hors PCG (6090, 6093, 6099…) tombent ici.
+#
+# « cibles » : liste FERMÉE des sous-comptes vers lesquels une ventilation est
+# permise (champ comptes_cibles_possibles de action_suggeree). Le chargeur
+# vérifie que chaque cible est une racine de ce fichier, d'une rubrique
+# utilisable (pas « a_ventiler ») et de la même classe que la racine ventilée.
 
 [rubriques.a_ventiler]
 libelle = "Comptes globaux à ventiler par sous-compte"
 nature = "a_ventiler"
 racines = [
-  { racine = "603",  commentaire = "Variation de stocks sans sous-compte : impossible de savoir si elle concerne les marchandises (6037) ou les approvisionnements (6031/6032) : utiliser le sous-compte" },
-  { racine = "608",  commentaire = "Frais accessoires non ventilés : utiliser 6087 (marchandises) ou 6081 à 6086" },
-  { racine = "609",  commentaire = "RRR obtenus non ventilés (dont 6098 « non affectés ») : utiliser 6097 ou 6091, 6092, 6094, 6095, 6096" },
-  { racine = "709",  commentaire = "RRR accordés sans sous-compte PCG : utiliser 7097 ou 7091, 7092, 7094, 7095, 7096, 7098" },
+  { racine = "603",  cibles = ["6031", "6032", "6037"], commentaire = "Variation de stocks sans sous-compte : impossible de savoir si elle concerne les marchandises (6037) ou les approvisionnements (6031/6032) : utiliser le sous-compte" },
+  { racine = "608",  cibles = ["6081", "6082", "6084", "6085", "6086", "6087"], commentaire = "Frais accessoires non ventilés : utiliser 6087 (marchandises) ou 6081, 6082, 6084, 6085, 6086 (pas de 6083 : le 603 est la variation des stocks)" },
+  { racine = "609",  cibles = ["6091", "6092", "6094", "6095", "6096", "6097"], commentaire = "RRR obtenus non ventilés (dont 6098 « non affectés ») : utiliser 6097 ou 6091, 6092, 6094, 6095, 6096" },
+  { racine = "709",  cibles = ["7091", "7092", "7094", "7095", "7096", "7097", "7098"], commentaire = "RRR accordés sans sous-compte PCG : utiliser 7097 ou 7091, 7092, 7094, 7095, 7096, 7098" },
 ]
 
 # =============================================================================

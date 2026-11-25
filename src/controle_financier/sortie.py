@@ -9,6 +9,8 @@ Règles de sortie :
 - montants écrits avec montant_en_texte ("1234.50") ;
 - anomalies triées par gravité (bloquante, avertissement, information),
   puis par ligne (anomalies sans ligne en premier), puis par code ;
+- chaque anomalie porte un identifiant stable (code:compte:champ, sans le
+  numéro de ligne) et une action_suggeree (actions.py) — version_format 1.1 ;
 - sortie déterministe : même fichier + même configuration + même date
   → même JSON, octet pour octet (la date est un paramètre, jamais lue ici).
 
@@ -24,7 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from controle_financier import __version__
-from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, statut_global
+from controle_financier.actions import action_suggeree
+from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, identifiants_stables, statut_global
 from controle_financier.balance import controler_equilibre, lire_balance
 from controle_financier.caf import calculer_caf
 from controle_financier.cloture import controler_cloture
@@ -34,7 +37,7 @@ from controle_financier.montants import montant_en_texte
 from controle_financier.sig import MontantSIG, calculer_sig
 from controle_financier.soldes import controler_soldes_anormaux
 
-VERSION_FORMAT = "1.0"
+VERSION_FORMAT = "1.1"   # 1.1 : identifiant stable, champ et action_suggeree sur chaque anomalie
 CONFIG_PAR_DEFAUT = Path(__file__).resolve().parents[2] / "config" / "plan_sig.toml"
 CODES_SORTIE = {"ok": 0, "avertissements": 1, "bloquant": 2}
 CODE_ERREUR_OPTIONS = 3   # options de la commande invalides (remplace le code 2 d'argparse)
@@ -73,8 +76,22 @@ def _formule_vers_dict(f: MontantSIG) -> dict:
     }
 
 
-def _trier(anomalies: list[Anomalie]) -> list[Anomalie]:
-    return sorted(anomalies, key=lambda a: (_ORDRE_GRAVITE[a.gravite], a.ligne or 0, a.code))
+def _anomalies_vers_json(anomalies: list[Anomalie], configuration) -> list[dict]:
+    """Identifiants attribués dans l'ordre de production (déterministe), PUIS tri pour l'affichage.
+
+    Chaque anomalie : identifiant, les champs de Anomalie.vers_dict(), champ, action_suggeree.
+    """
+    paires = list(zip(identifiants_stables(anomalies), anomalies))
+    paires.sort(key=lambda p: (_ORDRE_GRAVITE[p[1].gravite], p[1].ligne or 0, p[1].code))
+    return [
+        {
+            "identifiant": identifiant,
+            **a.vers_dict(),
+            "champ": a.champ,
+            "action_suggeree": action_suggeree(a, configuration),
+        }
+        for identifiant, a in paires
+    ]
 
 
 def _non_executes() -> list[dict]:
@@ -172,7 +189,7 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
         "sig": sig,
         "caf": caf,
         "controles_croises": controles,
-        "anomalies": [a.vers_dict() for a in _trier(anomalies)],
+        "anomalies": _anomalies_vers_json(anomalies, config),
     }
 
 
@@ -198,7 +215,7 @@ def resultat_erreur_interne(
         "sig": None,
         "caf": None,
         "controles_croises": _non_executes(),
-        "anomalies": [anomalie.vers_dict()],
+        "anomalies": _anomalies_vers_json([anomalie], None),
     }
 
 

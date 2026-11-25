@@ -67,6 +67,13 @@ class Anomalie:
     obtenu: Decimal | None = None
     ecart: Decimal | None = None
     ligne: int | None = None  # numéro de ligne dans le fichier CSV (en-tête = ligne 1)
+    champ: str | None = None  # colonne ou contrôle concerné (ex. "debit", "credit", "caf")
+
+    @property
+    def identifiant_de_base(self) -> str:
+        """« code:compte:champ » (« - » si absent). Ne dépend PAS du numéro de ligne,
+        qui change quand une ventilation insère des lignes."""
+        return f"{self.code}:{self.compte or '-'}:{self.champ or '-'}"
 
     def vers_dict(self) -> dict:
         """Forme JSON stable : toujours les mêmes clés ; montants en texte « 1234.56 » ; null si sans objet."""
@@ -94,6 +101,7 @@ def creer_anomalie(
     attendu: Decimal | None = None,
     obtenu: Decimal | None = None,
     ligne: int | None = None,
+    champ: str | None = None,
 ) -> Anomalie:
     """Crée une anomalie : la gravité vient du catalogue, l'écart est calculé (obtenu − attendu)."""
     if code not in CATALOGUE:
@@ -113,7 +121,24 @@ def creer_anomalie(
         obtenu=obtenu,
         ecart=valeur_ecart,
         ligne=ligne,
+        champ=champ,
     )
+
+
+def identifiants_stables(anomalies: list[Anomalie]) -> list[str]:
+    """Un identifiant unique par anomalie, dans l'ordre de la liste.
+
+    Identifiant = « code:compte:champ ». Si plusieurs anomalies ont la même base
+    (ex. trois numéros de compte vides), on ajoute « #2 », « #3 »… dans l'ordre
+    de production des contrôles, qui est déterministe.
+    """
+    vus: dict[str, int] = {}
+    resultat = []
+    for a in anomalies:
+        base = a.identifiant_de_base
+        vus[base] = vus.get(base, 0) + 1
+        resultat.append(base if vus[base] == 1 else f"{base}#{vus[base]}")
+    return resultat
 
 
 def statut_global(anomalies: list[Anomalie]) -> str:

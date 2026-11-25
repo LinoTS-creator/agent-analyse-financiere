@@ -134,7 +134,7 @@ Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
 Les trois codes s'excluent mutuellement. Si la balance est inexploitable ou la
 configuration invalide, `cloture` vaut `null` (contrôle non exécuté).
 
-## Format du JSON de sortie (version_format 1.0)
+## Format du JSON de sortie (version_format 1.1)
 
 ```
 meta              version_format, version_outil, referentiel, version_configuration,
@@ -148,8 +148,36 @@ cloture           execute, etat                         (voir tableau ; null si 
 sig               { code_du_sig: { libelle, type, montant, composantes[], comptes[] } }
 caf               { "soustractive": {…}, "additive": {…} }   (même forme que sig)
 controles_croises [ { code, libelle, statut, attendu, obtenu, ecart, conforme } ]
-anomalies         [ { code, gravite, compte, attendu, obtenu, ecart, ligne, message } ]
+anomalies         [ { identifiant, code, gravite, compte, attendu, obtenu, ecart, ligne,
+                      message, champ, action_suggeree } ]
 ```
+
+**Nouveautés de la version 1.1** (étape 2, lot 1) :
+
+- `identifiant` : `code:compte:champ` (`-` si absent), **indépendant du numéro de
+  ligne** (qui change quand une ventilation insère des lignes) ; en cas de
+  doublon de base, suffixe `#2`, `#3`… dans l'ordre de production.
+- `champ` : colonne (`debit`, `credit`, nom de colonne d'en-tête) ou contrôle
+  croisé (`resultat_net`, `caf`) concerné, sinon `null`.
+- `action_suggeree` : calculée par Python (`actions.py`), jamais par une IA :
+
+  ```
+  type                            VENTILER | RECLASSER | VERIFIER_SAISIE | COMPLETER | ESCALADER | AUCUNE
+  comptes_concernes               [compte]
+  comptes_cibles_possibles        VENTILER : cibles de la racine dans plan_sig.toml ;
+                                  RECLASSER : racines utilisables de la même classe
+  montant, ligne, colonne
+  contraintes                     codes stables (PREUVE_OBLIGATOIRE, CIBLES_AUTORISEES,
+                                  SOMME_EGALE_SOLDE_SOURCE, MONTANT_EGAL_SOLDE_SOURCE,
+                                  MEME_CLASSE, TOTAUX_DEBIT_CREDIT_INCHANGES,
+                                  RESULTAT_NET_INCHANGE)
+  correction_par_agent_autorisee  vrai seulement si VENTILER ou RECLASSER, anomalie
+                                  bloquante, et au moins une cible permise
+  ```
+
+  Chaque code d'anomalie a exactement un type d'action (liste fermée, même
+  règle que la gravité). `MONTANT_ILLISIBLE`, `MONTANT_NEGATIF`,
+  `BALANCE_DESEQUILIBREE` et `COMPTE_EN_DOUBLE` sont en `ESCALADER`.
 
 - **`sig` et `caf` valent `null` dès qu'une anomalie est bloquante.**
 - `type` d'un SIG : `sig_pcg` (ligne du tableau du PCG) ou `sous_total`

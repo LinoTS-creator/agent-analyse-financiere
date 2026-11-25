@@ -55,14 +55,32 @@ class Configuration:
     index_racines: dict[str, str]             # racine → code de rubrique
     sig: tuple[Formule, ...]                  # dans l'ordre de calcul
     caf: dict[str, Formule]                   # "soustractive", "additive"
+    cibles_ventilation: dict[str, tuple[str, ...]]  # racine « a_ventiler » → sous-comptes permis
+
+    def racine_du_compte(self, numero_compte: str) -> str | None:
+        """Racine la plus longue de la configuration qui correspond au compte, ou None."""
+        for longueur in range(len(numero_compte), 0, -1):
+            if numero_compte[:longueur] in self.index_racines:
+                return numero_compte[:longueur]
+        return None
 
     def rubrique_du_compte(self, numero_compte: str) -> str | None:
         """Code de la rubrique du compte (racine la plus longue), ou None si aucune racine ne correspond."""
-        for longueur in range(len(numero_compte), 0, -1):
-            rubrique = self.index_racines.get(numero_compte[:longueur])
-            if rubrique is not None:
-                return rubrique
-        return None
+        racine = self.racine_du_compte(numero_compte)
+        return None if racine is None else self.index_racines[racine]
+
+    def cibles_de_ventilation(self, numero_compte: str) -> tuple[str, ...]:
+        """Sous-comptes vers lesquels ventiler ce compte global (vide s'il n'est pas « à ventiler »)."""
+        racine = self.racine_du_compte(numero_compte)
+        return self.cibles_ventilation.get(racine, ()) if racine else ()
+
+    def racines_de_reclassement(self, numero_compte: str) -> tuple[str, ...]:
+        """Racines de la même classe que le compte, rattachées à une rubrique utilisable, triées."""
+        classe = numero_compte[:1]
+        return tuple(sorted(
+            racine for racine, code in self.index_racines.items()
+            if racine[:1] == classe and self.rubriques[code].nature != "a_ventiler"
+        ))
 
     def est_compte_de_gestion(self, numero_compte: str) -> bool:
         return numero_compte[:1] in self.classes_gestion
@@ -135,6 +153,7 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
     # Rubriques et index des racines
     rubriques: dict[str, Rubrique] = {}
     index_racines: dict[str, str] = {}
+    cibles_brutes: dict[str, tuple[str, list]] = {}   # racine → (rubrique, cibles lues)
     for code, r in donnees["rubriques"].items():
         nature = r.get("nature")
         if nature not in NATURES:
@@ -155,7 +174,44 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
                 continue
             index_racines[racine] = code
             racines.append(racine)
+            if "cibles" in entree or nature == "a_ventiler":
+                cibles_brutes[racine] = (code, entree.get("cibles"))
         rubriques[code] = Rubrique(code, r.get("libelle", code), nature, tuple(racines))
+
+    # Cibles de ventilation : seulement sur les racines « a_ventiler », toujours présentes,
+    # chaque cible = racine connue, d'une rubrique utilisable, de la même classe.
+    cibles_ventilation: dict[str, tuple[str, ...]] = {}
+    for racine, (code, cibles) in cibles_brutes.items():
+        if rubriques[code].nature != "a_ventiler":
+            erreurs.append(_invalide(
+                f"La racine {racine} (rubrique « {code} ») a des « cibles », mais seules les racines "
+                "de la rubrique « a_ventiler » peuvent en avoir."
+            ))
+            continue
+        if not isinstance(cibles, list) or not cibles:
+            erreurs.append(_invalide(
+                f"La racine à ventiler {racine} n'a pas de liste « cibles » : indiquez les sous-comptes "
+                "vers lesquels la ventiler."
+            ))
+            continue
+        valides = True
+        for cible in cibles:
+            cible = str(cible)
+            code_cible = index_racines.get(cible)
+            if code_cible is None or rubriques[code_cible].nature == "a_ventiler":
+                erreurs.append(_invalide(
+                    f"La cible {cible} de la racine {racine} n'est pas une racine d'une rubrique "
+                    "utilisable de ce fichier."
+                ))
+                valides = False
+            elif cible[:1] != racine[:1]:
+                erreurs.append(_invalide(
+                    f"La cible {cible} de la racine {racine} n'est pas de la même classe "
+                    f"({cible[:1]} au lieu de {racine[:1]})."
+                ))
+                valides = False
+        if valides:
+            cibles_ventilation[racine] = tuple(str(c) for c in cibles)
 
     # La rubrique « a_ventiler » ne peut pas entrer dans une formule.
     utilisables = {code for code, r in rubriques.items() if r.nature != "a_ventiler"}
@@ -209,6 +265,7 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
             index_racines=index_racines,
             sig=tuple(sig),
             caf=caf,
+            cibles_ventilation=cibles_ventilation,
         ),
         (),
     )

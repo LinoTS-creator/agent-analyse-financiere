@@ -94,6 +94,7 @@ def _comparer(code, libelle, attendu, obtenu, bloque, message_ecart) -> tuple[Re
             f"écart {montant_en_texte(e)} (tolérance 0.01). {message_ecart}",
             attendu=attendu,
             obtenu=obtenu,
+            champ=code,   # "resultat_net" ou "caf" : distingue les deux contrôles dans l'identifiant
         ))
     return ResultatControle(code, libelle, "conforme" if conforme else "non_conforme", attendu, obtenu, e, conforme), anomalies
 

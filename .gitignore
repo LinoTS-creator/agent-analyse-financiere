@@ -1,6 +1,10 @@
 # Environnement virtuel
 .venv/
 
+# Secrets (clé API lue dans une variable d'environnement, jamais commitée)
+.env
+.env.*
+
 # Python
 __pycache__/
 *.py[cod]

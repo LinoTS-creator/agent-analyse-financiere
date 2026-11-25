@@ -169,6 +169,7 @@ def lire_balance(fichier: str | Path) -> ResultatLecture:
                 f"(colonnes n° {', '.join(numeros)}). Impossible de savoir laquelle utiliser : "
                 "supprimez ou renommez les colonnes en trop.",
                 ligne=1,
+                champ=nom,
             ))
         return ResultatLecture(None, tuple(anomalies))
 
@@ -188,6 +189,7 @@ def lire_balance(fichier: str | Path) -> ResultatLecture:
                 f"{', '.join(repr(n) for n in noms)}). Ajoutez-la ou renommez la colonne "
                 f"correspondante.{indice_separateur}",
                 ligne=1,
+                champ=nom,
             ))
         return ResultatLecture(None, tuple(anomalies))
 
@@ -239,6 +241,7 @@ def lire_balance(fichier: str | Path) -> ResultatLecture:
                     "Corrigez la cellule (exemple valide : 1 234,56 ou 1234.56).",
                     compte=numero,
                     ligne=numero_ligne,
+                    champ=colonne,
                 ))
         if len(montants) < 2:
             lignes_exclues += 1
@@ -255,6 +258,7 @@ def lire_balance(fichier: str | Path) -> ResultatLecture:
                     compte=numero,
                     obtenu=montants[colonne],
                     ligne=numero_ligne,
+                    champ=colonne,
                 ))
 
         if montants["debit"] == 0 and montants["credit"] == 0:

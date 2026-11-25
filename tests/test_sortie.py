@@ -47,10 +47,14 @@ def codes(r):
 
 
 def test_anomalie_bloquante_sig_et_caf_valent_null(tmp_path):
-    # Un 600 non classé de 320 (COMPTE_NON_CLASSE, bloquant), contrepartie 512 +320.
-    lignes = remplacer(PETITE_BALANCE, "512", debit="22620") + [("600", "Compte inconnu", "320", "0")]
+    # Un 600 non classé débiteur de 320 (COMPTE_NON_CLASSE, bloquant).
+    # Contrepartie : 512 = 22 300 − 320 = 21 980, pour que la balance reste équilibrée
+    # et que la SEULE anomalie bloquante soit le compte non classé.
+    # (Données corrigées : l'ancienne version, 512 = 22 620, déséquilibrait la balance de 640.)
+    lignes = remplacer(PETITE_BALANCE, "512", debit="21980") + [("600", "Compte inconnu", "320", "0")]
     r = resultat(tmp_path, lignes)
-    assert "COMPTE_NON_CLASSE" in codes(r)
+    assert r["equilibre"]["equilibree"] is True
+    assert codes(r) == ["COMPTE_NON_CLASSE"]
     assert r["statut_global"] == "bloquant"
     assert r["sig"] is None
     assert r["caf"] is None
@@ -137,11 +141,15 @@ def test_meta_complete(tmp_path):
     r = analyser(chemin, CONFIG, DATE)
     from controle_financier import __version__
 
+    from controle_financier.configuration import charger_configuration
+
+    version_config = charger_configuration(CONFIG).configuration.version  # lue, pas recopiée
+
     assert r["meta"] == {
-        "version_format": "1.0",
+        "version_format": "1.1",
         "version_outil": __version__,
         "referentiel": "PCG_historique",
-        "version_configuration": "0.5-valide-structure",
+        "version_configuration": version_config,
         "sha256_configuration": hashlib.sha256(CONFIG.read_bytes()).hexdigest(),  # ajouté (correction 3)
         "fichier": "balance.csv",
         "sha256": hashlib.sha256(chemin.read_bytes()).hexdigest(),
@@ -433,10 +441,15 @@ def test_aide_code_0(capsys):
 
 def test_option_config_utilise_un_autre_fichier(tmp_path):
     # Copie de la configuration avec une autre version : on vérifie que c'est bien elle qui est lue.
+    import re
+
     autre = tmp_path / "autre.toml"
-    autre.write_text(
-        CONFIG.read_text(encoding="utf-8").replace('"0.5-valide-structure"', '"9.9-essai"'), encoding="utf-8"
+    texte, n = re.subn(
+        r'^version_configuration = "[^"]*"', 'version_configuration = "9.9-essai"',
+        CONFIG.read_text(encoding="utf-8"), flags=re.MULTILINE,
     )
+    assert n == 1   # la ligne de version a bien été remplacée, quelle que soit la version actuelle
+    autre.write_text(texte, encoding="utf-8")
     chemin = ecrire_csv(tmp_path, PETITE_BALANCE)
     assert main([str(chemin), "-o", str(tmp_path / "r.json"), "--config", str(autre), "--date", DATE]) == 0
     meta = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["meta"]
