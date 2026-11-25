@@ -287,6 +287,37 @@ sera écrit au **lot 4**.
 contrôles croisés `conforme`. Une correction partielle peut être acceptée par
 les garde-fous sans être un succès.
 
+### Journal chaîné et rejeu (lot 3) — `correction/journal.py`, `correction/agents.py`
+
+Un dossier par exécution :
+
+```
+journal.jsonl     un événement par ligne, en AJOUT SEULEMENT
+objets/<sha256>   requêtes, réponses brutes, JSON de contrôle, nommés par leur empreinte
+```
+
+Chaque événement : `sequence` (0, 1, 2… sans trou), `run_id`, `date` (paramètre),
+`type` (liste fermée : `debut`, `controle`, `requete_agent`, `reponse_agent`,
+`garde_fou`, `application`, `comparaison`, `succes`, `escalade`, `erreur`),
+`essai`, `donnees` (un objet stocké y est cité par `{"objet": "<sha256>"}`),
+`empreinte_precedente` (64 zéros pour le premier) et `empreinte` (SHA-256 du
+JSON canonique de l'événement sans ce champ).
+
+- **Chaînage** : modifier, supprimer, insérer ou permuter une ligne casse une
+  empreinte ; `verifier_journal` le détecte, ainsi qu'un objet absent ou
+  modifié. Un journal existant n'est jamais réouvert ni écrasé. Tronquer la
+  **fin** garde une chaîne valide : un journal complet doit donc se terminer
+  par `succes`, `escalade` ou `erreur` (vérifié par la boucle, lot 4).
+- **Chaque appel d'agent** est journalisé (`AgentEnregistre`) : requête et
+  réponse **brute** stockées, **modèle réellement utilisé**, `request_id`,
+  `stop_reason`, tokens. Une réponse `max_tokens` est gardée telle quelle.
+- **Rejeu** (`AgentRejoue`) : relit les réponses enregistrées dans l'ordre,
+  sans réseau, après avoir vérifié l'intégrité du journal. Toute requête
+  différente de l'enregistrement (empreinte), tout rôle inattendu ou tout appel
+  en trop est une **divergence** (`ErreurRejeu`). Rejouer une exécution
+  produit un journal **identique octet pour octet** (les chemins ne sont pas
+  journalisés, seulement les noms de fichiers et leurs empreintes).
+
 ### À faire aux lots suivants
 
 - **Lot 4** : une réponse avec `stop_reason: "max_tokens"` peut être incomplète
