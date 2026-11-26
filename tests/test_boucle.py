@@ -43,6 +43,7 @@ from test_sig import PETITE_BALANCE, remplacer
 RUN = "run-lot4"
 VRAIE_EVALUATION = boucle.evaluer_proposition
 VALIDE = proposition(ventiler_609(), reclasser_600())
+VALIDE_602 = proposition(ventiler_609(), reclasser_600(compte_cible="602"))   # autre copie valide
 MAUVAISE_PREUVE = proposition(ventiler_609(preuves=[{"ligne": 31, "numero_compte": "609", "libelle": "inventé"}]))
 
 
@@ -128,7 +129,7 @@ def test_trois_echecs_puis_escalade_avec_dossier_complet(tmp_path):
     assert (r.statut, r.raison, r.essais_utilises) == ("escalade", "essais_epuises", 3)
     d = dossier_escalade(r)
     assert list(d) == ["raison", "source", "configuration", "essais", "anomalies_restantes", "questions",
-                       "synthese_rapporteur", "tokens_utilises", "journal"]
+                       "resume_factuel", "synthese_rapporteur", "tokens_utilises", "journal"]   # + résumé factuel
     assert [e["essai"] for e in d["essais"]] == [1, 2, 3]
     assert motifs_essais(r) == [["PREUVE_INTROUVABLE"]] * 3
     assert all(e["copie"]["fichier"] == f"essai_{e['essai']}/balance.csv" for e in d["essais"])
@@ -183,7 +184,9 @@ def simuler_nouvelles_anomalies(monkeypatch, par_essai: dict[int, str]):
 
 def test_nouvelle_anomalie_bloquante_copie_annulee_retour_a_la_precedente(tmp_path, monkeypatch):
     preparer = simuler_nouvelles_anomalies(monkeypatch, {1: "COMPTE_NON_CLASSE:6999:-"})
-    agent = AgentFactice(correcteur=[VALIDE, VALIDE])
+    # Règle d'oscillation : l'essai 2 doit proposer une copie DIFFÉRENTE de celle de l'essai 1
+    # (sinon : OSCILLATION). Ici, le 600 est reclassé vers 602 (créé) au lieu de 601.
+    agent = AgentFactice(correcteur=[VALIDE, VALIDE_602])
     r = scenario(tmp_path, agent, preparer=preparer)
     assert (r.statut, r.essais_utilises) == ("succes", 2)
     comparaisons = evenements(r, "comparaison")
@@ -202,9 +205,32 @@ def test_oscillation_corriger_a_casse_b_puis_l_inverse_escalade(tmp_path, monkey
     agent = AgentFactice(correcteur=[proposition(ventiler_609()), proposition(reclasser_600()),
                                      proposition(ventiler_609())])
     r = scenario(tmp_path, agent, preparer=preparer)
-    assert (r.statut, r.raison) == ("escalade", "essais_epuises")
-    assert [e["decision"] for e in dossier_escalade(r)["essais"]] == ["annulee"] * 3
-    assert all("NOUVELLE_ANOMALIE_BLOQUANTE" in codes for codes in motifs_essais(r))
+    # Règle d'oscillation : la copie de l'essai 3 est identique (même empreinte) à celle de
+    # l'essai 1 → escalade immédiate « oscillation » à l'essai 3.
+    assert (r.statut, r.raison, r.essais_utilises) == ("escalade", "oscillation", 3)
+    assert [e["decision"] for e in dossier_escalade(r)["essais"]] == ["annulee", "annulee", "oscillation"]
+    assert motifs_essais(r)[:2] == [["NOUVELLE_ANOMALIE_BLOQUANTE"]] * 2
+    assert motifs_essais(r)[2] == ["OSCILLATION"]
+    oscillation = evenements(r, "comparaison")[-1]["donnees"]
+    assert oscillation["etat_deja_vu"] == "essai_1"
+    assert oscillation["copie_sha256"] == empreinte(r.dossier / "essai_3" / "balance.csv") \
+        == empreinte(r.dossier / "essai_1" / "balance.csv")
+    assert agent.roles_appeles().count("coherence") == 2      # essais 1 et 2 ; pas à l'essai 3 (escalade avant)
+
+
+def test_oscillation_immediate_meme_copie_reproposee_apres_annulation(tmp_path):
+    # Essai 1 : copie acceptée puis annulée par la cohérence ; essai 2 : EXACTEMENT la même copie.
+    agent = AgentFactice(correcteur=[VALIDE, VALIDE], coherence=[{"avis": "non_conforme", "motif": "doute"}])
+    r = scenario(tmp_path, agent)
+    assert (r.statut, r.raison, r.essais_utilises) == ("escalade", "oscillation", 2)
+    assert agent.roles_appeles().count("coherence") == 1      # pas de 2e avis : escalade avant
+
+
+def test_copies_refusees_identiques_ne_sont_pas_une_oscillation(tmp_path):
+    # Une copie REFUSÉE par les garde-fous n'est jamais un état de la balance : pas d'oscillation,
+    # les 3 essais sont utilisés (règle exacte : seules les copies acceptées sont mémorisées).
+    r = scenario(tmp_path, AgentFactice(correcteur=[MAUVAISE_PREUVE] * 3))
+    assert (r.raison, r.essais_utilises) == ("essais_epuises", 3)
 
 
 def test_regle_de_progres_aucun_progres_annule():
@@ -245,7 +271,8 @@ def test_plafond_de_tokens_depasse_escalade(tmp_path):
 
 
 def test_coherence_non_conforme_refuse_puis_succes(tmp_path):
-    agent = AgentFactice(correcteur=[VALIDE, VALIDE],
+    # Règle d'oscillation : l'essai 2 propose une copie différente (600 → 602 créé).
+    agent = AgentFactice(correcteur=[VALIDE, VALIDE_602],
                          coherence=[{"avis": "non_conforme", "motif": "La preuve ne parle pas de 6097."}])
     r = scenario(tmp_path, agent)
     assert (r.statut, r.essais_utilises) == ("succes", 2)
@@ -402,3 +429,36 @@ def test_erreur_imprevue_journalisee_sans_traceback(tmp_path, monkeypatch):
     r = scenario(tmp_path, AgentFactice(correcteur=[VALIDE]), preparer=preparer)
     assert r.statut == "erreur" and "ZeroDivisionError" in r.raison
     assert evenements(r)[-1]["type"] == "erreur"
+
+
+# ==========================================================================
+# Résumé factuel (gabarit Python), toujours présent dans le dossier d'escalade
+# ==========================================================================
+
+
+def test_resume_factuel_present_meme_quand_la_synthese_du_rapporteur_est_null(tmp_path):
+    refus = ReponseAgent("", "refusal", "agent-factice", "factice-refus", 100, 0)
+    r = scenario(tmp_path, AgentFactice(correcteur=[MAUVAISE_PREUVE, refus]))
+    d = dossier_escalade(r)
+    assert d["synthese_rapporteur"] is None                         # rapporteur non appelé (refus)
+    resume = d["resume_factuel"]
+    assert resume.startswith("Motif de l'escalade : refus_du_modele — le modèle a refusé de répondre.")
+    # Anomalies restantes avec leur action suggérée
+    assert f"- {ID_609} (ligne 31) : action VENTILER, correction par un agent autorisée" in resume
+    assert f"- {ID_600} (ligne 32) : action RECLASSER, correction par un agent autorisée" in resume
+    # Essais et motifs de refus
+    assert "- Essai 1 : refusee (PREUVE_INTROUVABLE)." in resume
+    assert "Essais : 2." in resume
+
+
+def test_resume_factuel_aussi_present_avec_synthese_du_rapporteur(tmp_path):
+    r = scenario(tmp_path, AgentFactice(correcteur=[MAUVAISE_PREUVE] * 3))
+    d = dossier_escalade(r)
+    assert d["synthese_rapporteur"] and d["resume_factuel"].startswith("Motif de l'escalade : essais_epuises")
+    assert d["resume_factuel"].count("PREUVE_INTROUVABLE") == 3
+
+
+def test_resume_factuel_cite_les_questions(tmp_path):
+    question = proposition(attendues=[], questions=[{"anomalie": ID_600, "question": "Facture F12 : matières ?"}])
+    d = dossier_escalade(scenario(tmp_path, AgentFactice(correcteur=[question])))
+    assert f"- Question sur {ID_600} : Facture F12 : matières ?" in d["resume_factuel"]

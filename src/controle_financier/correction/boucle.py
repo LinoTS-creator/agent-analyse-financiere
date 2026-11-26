@@ -105,6 +105,9 @@ class _Execution:
         self.questions: list[dict] = []
         self.courant = self.source
         self.controle = None
+        # Empreintes des états de balance déjà vus : la source, puis chaque copie ACCEPTÉE
+        # par les garde-fous (adoptée ou annulée ensuite). Revoir un état = OSCILLATION.
+        self.etats_vus: dict[str, str] = {empreinte(self.source): "source"}
 
     # -- appels d'agent ---------------------------------------------------
     def appeler(self, role: str, requete: dict, essai: int) -> ReponseAgent:
@@ -164,6 +167,19 @@ class _Execution:
             raise _Escalade("questions_pour_un_humain", {"essai": n})
         if not resultat.acceptee:
             return False
+
+        # Oscillation : la copie reproduit un état déjà vu (la source ou une copie acceptée
+        # d'un essai précédent) → escalade immédiate, sans attendre la fin des essais.
+        sha = empreinte(resultat.copie)
+        if sha in self.etats_vus:
+            motif = Motif("BOUCLE", "OSCILLATION",
+                          f"La copie de l'essai {n} est identique à l'état « {self.etats_vus[sha]} » déjà vu "
+                          f"(empreinte {sha[:12]}…) : la correction tourne en rond, escalade immédiate.")
+            resume["motifs"], resume["decision"] = [motif.vers_dict()], "oscillation"
+            self.journal.ajouter("comparaison", n, decision="oscillation", motifs=resume["motifs"],
+                                 etat_deja_vu=self.etats_vus[sha], copie_sha256=sha)
+            raise _Escalade("oscillation", {"essai": n})
+        self.etats_vus[sha] = f"essai_{n}"
 
         # Agent de cohérence : un « non conforme » refuse ; un « conforme » ne suffit pas.
         preuves = {(p["ligne"], p["numero_compte"]) for op in proposition["operations"] for p in op["preuves"]}
@@ -272,8 +288,40 @@ class _Execution:
         return reponse.contenu.get("synthese")
 
     def dossier_escalade(self, raison: str, ancre: str, details: dict) -> dict:
-        return {**self.faits(raison), "synthese_rapporteur": details.get("synthese_rapporteur"),
+        faits = self.faits(raison)
+        return {**faits, "resume_factuel": resume_factuel(faits),
+                "synthese_rapporteur": details.get("synthese_rapporteur"),
                 "tokens_utilises": self.tokens, "journal": {"dossier": "journal", "ancre": ancre}}
+
+
+LIBELLES_RAISON = {
+    "essais_epuises": "le nombre maximal d'essais a été atteint sans succès",
+    "oscillation": "la correction tourne en rond (une copie identique à un état déjà vu a été reproposée)",
+    "refus_du_modele": "le modèle a refusé de répondre",
+    "plafond_tokens_depasse": "le plafond de tokens de l'exécution a été dépassé",
+    "questions_pour_un_humain": "l'agent a besoin d'informations qu'il ne trouve pas dans les données",
+    "aucune_anomalie_corrigeable_par_un_agent": "aucune anomalie bloquante n'est corrigeable par un agent",
+}
+
+
+def resume_factuel(faits: dict) -> str:
+    """Résumé produit par PYTHON à partir d'un gabarit fixe (toujours présent, même sans rapporteur)."""
+    lignes = [f"Motif de l'escalade : {faits['raison']} — {LIBELLES_RAISON.get(faits['raison'], faits['raison'])}."]
+    restantes = faits["anomalies_restantes"]
+    lignes.append(f"Anomalies bloquantes restantes : {len(restantes)}.")
+    for a in restantes:
+        action = a["action_suggeree"]
+        cibles = ", ".join(action["comptes_cibles_possibles"][:8]) or "aucune"
+        lignes.append(f"- {a['identifiant']} (ligne {a['ligne']}) : action {action['type']}, "
+                      f"correction par un agent {'autorisée' if action['correction_par_agent_autorisee'] else 'non autorisée'}, "
+                      f"cibles possibles : {cibles}.")
+    lignes.append(f"Essais : {len(faits['essais'])}.")
+    for e in faits["essais"]:
+        codes = ", ".join(m["code"] for m in e["motifs"]) or "aucun motif"
+        lignes.append(f"- Essai {e['essai']} : {e['decision'] or e['statut']} ({codes}).")
+    for q in faits["questions"]:
+        lignes.append(f"- Question sur {q['anomalie']} : {q['question']}")
+    return "\n".join(lignes)
 
 
 def corriger(source: Path, chemin_config: Path, dossier: Path, agent: Agent, parametres: ParametresBoucle) -> ResultatBoucle:

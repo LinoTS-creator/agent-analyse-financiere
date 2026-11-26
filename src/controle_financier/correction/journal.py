@@ -134,7 +134,7 @@ def _references(valeur):
 TYPES_FINAUX = ("succes", "escalade", "erreur")
 
 
-def verifier_journal(dossier: Path, *, complet: bool = False, ancre: str | None = None) -> list[str]:
+def verifier_journal(dossier: Path, *, complet: bool = True, ancre: str | None = None) -> list[str]:
     """Problèmes d'intégrité du journal (liste vide = intègre).
 
     complet=True : le journal doit se terminer par « succes », « escalade » ou « erreur »

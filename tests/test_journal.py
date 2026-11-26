@@ -133,9 +133,12 @@ def test_ligne_ajoutee_a_la_main_detectee(tmp_path):
 def test_fin_de_journal_tronquee_reste_coherente_mais_courte(tmp_path):
     # Tronquer la FIN garde une chaîne valide : c'est pourquoi un journal complet se termine
     # toujours par « succes », « escalade » ou « erreur » (vérifié par la boucle au lot 4).
+    # Règle modifiée : verifier_journal est strict par défaut (complet=True). La chaîne SEULE
+    # (complet=False) ne voit pas la coupure ; le contrôle par défaut, si.
     d = trois_evenements(tmp_path).dossier
     reecrire(d, lignes(d)[:2])
-    assert verifier_journal(d) == []
+    assert verifier_journal(d, complet=False) == []
+    assert any("journal incomplet" in p for p in verifier_journal(d))
     assert lire_journal(d)[-1]["type"] == "controle"
 
 
@@ -253,6 +256,7 @@ def executer(tmp_path, nom, agent_de_base):
     agent.repondre("coherence", {"operations": reponse.contenu["operations"]}, essai=1)
     resultat = evaluer_proposition(source, CONFIG, reponse.contenu, tmp_path / nom / "essai_1" / "balance.csv", DATE)
     journaliser_evaluation(j, 1, resultat)
+    j.ajouter("succes", 1)        # un journal complet se termine par succes / escalade / erreur
     return j, resultat
 
 
@@ -322,9 +326,9 @@ def test_evaluation_journalisee_avec_empreinte_de_la_copie(tmp_path):
     evts = lire_journal(j.dossier)
     assert [e["type"] for e in evts] == [
         "debut", "requete_agent", "reponse_agent", "requete_agent", "reponse_agent",
-        "application", "controle", "garde_fou",
+        "application", "controle", "garde_fou", "succes",
     ]
-    application, controle, garde_fou = evts[5:]
+    application, controle, garde_fou = evts[5:8]
     assert application["donnees"]["copie"] == {"fichier": "balance.csv", "sha256": empreinte(resultat.copie)}
     assert [m["nature"] for m in application["donnees"]["modifications"]][:1] == ["suppression"]
     assert controle["donnees"]["statut_global"] == "ok"
@@ -356,8 +360,8 @@ def test_journal_complet_se_termine_par_succes_escalade_ou_erreur(tmp_path):
 def test_journal_tronque_detecte_quand_complet_exige(tmp_path):
     d = trois_evenements(tmp_path).dossier
     reecrire(d, lignes(d)[:2])                                  # « escalade » coupée
-    assert verifier_journal(d) == []                            # la chaîne seule ne le voit pas…
-    assert any("journal incomplet" in p for p in verifier_journal(d, complet=True))   # …l'exigence de fin, si
+    assert verifier_journal(d, complet=False) == []             # la chaîne seule ne le voit pas…
+    assert any("journal incomplet" in p for p in verifier_journal(d))   # …le contrôle par défaut (strict), si
 
 
 def recalculer_toute_la_chaine(dossier):

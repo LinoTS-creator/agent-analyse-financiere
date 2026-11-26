@@ -90,7 +90,7 @@ class AgentEnregistre:
 class AgentRejoue:
     """Rejoue les réponses d'un journal enregistré, sans réseau."""
 
-    def __init__(self, dossier_journal: Path, *, complet: bool = False, ancre: str | None = None):
+    def __init__(self, dossier_journal: Path, *, complet: bool = True, ancre: str | None = None):
         self.dossier = Path(dossier_journal)
         problemes = verifier_journal(self.dossier, complet=complet, ancre=ancre)
         if problemes:

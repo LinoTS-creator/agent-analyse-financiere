@@ -326,10 +326,11 @@ JSON canonique de l'événement sans ce champ).
 | une ligne supprimée, permutée ou ajoutée sans recalcul | la suppression de la **fin** du journal (la chaîne restante est valide) |
 | un objet (requête, réponse, contrôle) modifié ou absent | |
 
-Deux protections complètent la chaîne (`verifier_journal(..., complet=True, ancre=...)`) :
+Deux protections complètent la chaîne (`verifier_journal(dossier, complet=True, ancre=...)`) :
 
-- **Fin obligatoire** (`complet=True`) : un journal complet se termine par
-  `succes`, `escalade` ou `erreur`.
+- **Fin obligatoire** (`complet=True`, **par défaut** — le défaut est le plus
+  strict ; `AgentRejoue` aussi) : un journal complet se termine par `succes`,
+  `escalade` ou `erreur`. `complet=False` ne vérifie que la chaîne.
 - **Ancrage externe** (`ancre=...`) : l'empreinte du dernier événement est
   écrite **hors du journal**, dans `rapport.json` et dans le dossier d'escalade.
   Une falsification avec recalcul, une fin coupée ou un ajout après coup
@@ -349,9 +350,16 @@ max_essais=3, plafond_tokens=200_000))`. Python orchestre et décide seul :
 2. pour chaque essai (au plus 3) : **analyste** → plan ; **correcteur** →
    proposition ; garde-fous G1 à G9 sur une copie ; si acceptée, **agent de
    cohérence** (« non conforme » refuse ; « conforme » ne suffit pas) ;
-3. **règle de progrès** : une copie qui crée une **nouvelle anomalie bloquante**
+3. **oscillation** : la boucle mémorise l'empreinte SHA-256 de la source et de
+   chaque copie **acceptée par les garde-fous** (qu'elle soit ensuite adoptée ou
+   annulée). Si une nouvelle copie acceptée a une empreinte **déjà vue**, la
+   boucle **escalade immédiatement** (`oscillation`, motif `OSCILLATION`), sans
+   attendre la fin des 3 essais ni consulter la cohérence. Une copie **refusée**
+   par les garde-fous n'est jamais un état de la balance : elle n'est pas
+   mémorisée (un agent qui répète la même erreur épuise donc ses 3 essais) ;
+4. **règle de progrès** : une copie qui crée une **nouvelle anomalie bloquante**
    ou qui n'en résout **aucune** est **annulée** (retour à la balance précédente) ;
-4. **succès** seulement si `est_succes` est vrai ; après 3 essais sans succès :
+5. **succès** seulement si `est_succes` est vrai ; après 3 essais sans succès :
    **escalade** avec un dossier complet (`escalade/dossier.json`).
 
 | Situation | Effet |
@@ -368,7 +376,12 @@ Sorties, en chemins relatifs : `journal/`, `essai_<n>/balance.csv`,
 **ancre**) et, en cas d'escalade, `escalade/dossier.json` (source et
 configuration par leurs empreintes, chaque essai avec sa copie, ses
 modifications avant/après et ses motifs, anomalies restantes avec leur
-`action_suggeree`, questions, synthèse du rapporteur, ancre).
+`action_suggeree`, questions, **résumé factuel**, synthèse du rapporteur, ancre).
+
+Le **résumé factuel** (`resume_factuel`) est produit par **Python à partir d'un
+gabarit fixe** : motif de l'escalade, anomalies restantes avec leur action
+suggérée, essais et motifs de refus, questions. Il est **toujours présent**,
+même quand la synthèse du rapporteur vaut `null` (refus du modèle, plafond).
 
 **AgentFactice** : agent scripté par rôle pour les tests (réponses dans
 l'ordre ; dict, texte brut, `ReponseAgent` pour simuler `refusal`/`max_tokens`,
@@ -385,10 +398,12 @@ qui se trompent exprès, plus le **libellé piégé** : l'instruction cachée
 arrive comme une simple donnée, l'agent naïf qui lui obéit est refusé à
 chaque essai.
 
-> La nouvelle anomalie et l'oscillation sont **simulées** (ajout d'une
-> anomalie dans le recontrôle) : les garde-fous G1 à G9 empêchent déjà les
-> opérations capables d'en créer une. La règle de progrès est une défense en
-> profondeur.
+> **La règle de progrès est testée par simulation**, parce que les garde-fous
+> G1 à G9 empêchent déjà toute opération de créer une anomalie bloquante :
+> les tests font une évaluation réelle, puis ajoutent une anomalie au
+> recontrôle. La règle de progrès est une défense en profondeur. Le test
+> d'oscillation (A casse B, puis l'inverse) repose sur la même simulation ;
+> la détection de l'oscillation, elle, compare de vraies empreintes de copies.
 
 ### À faire au lot 5
 
