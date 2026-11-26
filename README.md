@@ -483,6 +483,52 @@ La sortie (surtout la réflexion d'Opus 5.5 à l'effort `high`) représente
 l'essentiel du coût. Pour réduire le coût, on peut baisser l'effort, à condition
 de vérifier que la qualité tient.
 
+### Agent manuel, sans API et sans frais — `correction/manuel.py`
+
+Un humain joue le rôle de chaque agent. **Aucun appel à l'API, aucune clé
+nécessaire.**
+
+```bash
+python -m controle_financier.correction --agent manuel balance.csv -d execution
+```
+
+Pour chaque appel, l'agent manuel procède en trois temps :
+
+1. Il écrit la requête complète dans
+   `travail/<run_id>/attente/<n>_<role>_requete.json`. Elle contient le rôle,
+   les mêmes consignes que pour l'API, le message avec le bloc `<donnees>` (tiers
+   **masqués**) et le schéma attendu. La table de correspondance des tiers n'est
+   jamais écrite. Le dossier `travail/` est exclu de git.
+2. Il attend le fichier `<n>_<role>_reponse.json`, écrit à la main.
+   - Un fichier **absent ou vide** veut dire « pas encore de réponse ».
+   - Un fichier non vide est lu dès que son contenu ne change plus entre deux
+     vérifications, ce qui évite de lire un fichier en cours d'écriture.
+   - Avec `--delai-max N` (en secondes, sans limite par défaut), un fichier
+     encore absent ou vide après ce délai provoque une **escalade**
+     `agent_indisponible`.
+   - Le journal enregistre l'événement `agent_indisponible`, donc le rejeu le
+     reproduit.
+3. La réponse est traitée **comme une réponse de l'API** :
+   - **Validation stricte du schéma**, avec les types, `enum`, `minItems`, les
+     champs obligatoires et l'interdiction de tout champ en plus. L'API garantit
+     la forme de ses réponses, mais un humain ne la garantit pas : on la vérifie
+     donc ici.
+   - Une réponse **hors schéma** fait échouer l'essai (motif
+     `REPONSE_HORS_SCHEMA`), et la boucle continue.
+   - La réponse passe ensuite par le démasquage, les garde-fous, l'agent de
+     cohérence et le journal habituels.
+
+Dans le journal, chaque réponse porte `origine: "agent manuel"`, le modèle
+`agent manuel`, 0 token, et le nom et l'empreinte SHA-256 du fichier de requête
+et du fichier de réponse **tels qu'ils ont été lus**.
+
+`verifier_fichiers_manuels(journal, dossier_attente, ancre=...)` contrôle deux
+choses :
+- l'intégrité du journal ;
+- que chaque fichier d'attente est toujours **identique** à ce qui a été lu.
+
+Une réponse modifiée, ou supprimée, après l'exécution est donc détectée.
+
 ## Limites connues
 
 - Les **comptes de bilan** (classes 1 à 5) ne sont pas contrôlés (sens normal,

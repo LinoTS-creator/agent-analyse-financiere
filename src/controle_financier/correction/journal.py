@@ -28,7 +28,7 @@ import json
 from pathlib import Path
 
 TYPES_EVENEMENT = (
-    "debut", "controle", "requete_agent", "reponse_agent", "garde_fou",
+    "debut", "controle", "requete_agent", "reponse_agent", "agent_indisponible", "garde_fou",
     "application", "comparaison", "succes", "escalade", "erreur",
 )
 EMPREINTE_INITIALE = "0" * 64

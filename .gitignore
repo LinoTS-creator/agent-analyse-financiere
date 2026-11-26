@@ -20,5 +20,8 @@ dist/
 # Résultats d'analyse produits localement
 resultat*.json
 
+# Requêtes et réponses de l'agent manuel
+travail/
+
 # Système
 .DS_Store

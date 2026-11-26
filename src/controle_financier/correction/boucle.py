@@ -3,7 +3,8 @@
 Pour chaque essai (au plus max_essais, 3 par défaut) :
   1. analyste → plan ; correcteur → proposition (schéma strict) ;
   2. réponse « refusal » → ESCALADE directe ; « max_tokens » ou JSON invalide →
-     essai échoué (motif journalisé) ; plafond de tokens dépassé → ESCALADE ;
+     essai échoué (motif journalisé) ; réponse hors schéma (agent manuel) → essai
+     échoué ; agent sans réponse (agent manuel) → ESCALADE ; plafond de tokens dépassé → ESCALADE ;
      proposition sans opération mais avec questions → ESCALADE (un humain répond) ;
   3. garde-fous G1 à G9 (lot 2) sur une COPIE de la balance courante ;
   4. si les garde-fous acceptent : agent de cohérence. « non conforme » → refus ;
@@ -27,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from controle_financier.balance import lire_balance
-from controle_financier.correction.agents import Agent, AgentEnregistre, ReponseAgent
+from controle_financier.correction.agents import Agent, AgentEnregistre, AgentIndisponible, ReponseAgent
 from controle_financier.correction.garde_fous import Motif, empreinte, est_succes, evaluer_proposition
 from controle_financier.correction.journal import Journal, journaliser_evaluation, lire_journal
 from controle_financier.correction.schema import SCHEMA_PROPOSITION, _normaliser
@@ -83,6 +84,11 @@ def _corrigeables(controle: dict) -> list[dict]:
             if a["gravite"] == "bloquante" and a["action_suggeree"]["correction_par_agent_autorisee"]]
 
 
+def _erreurs_schema(reponse: ReponseAgent) -> list[str]:
+    """Erreurs de schéma relevées par l'agent lui-même (agent manuel). L'API, elle, garantit la forme."""
+    return list((reponse.details or {}).get("erreurs_schema") or [])
+
+
 def comparer(controle_avant: dict, controle_apres: dict) -> list[Motif]:
     """Règle de progrès : aucune NOUVELLE bloquante, et au moins une bloquante résolue."""
     avant, apres = set(_bloquantes(controle_avant)), set(_bloquantes(controle_apres))
@@ -111,7 +117,10 @@ class _Execution:
 
     # -- appels d'agent ---------------------------------------------------
     def appeler(self, role: str, requete: dict, essai: int) -> ReponseAgent:
-        reponse = self.agent.repondre(role, requete, essai)
+        try:
+            reponse = self.agent.repondre(role, requete, essai)
+        except AgentIndisponible as e:
+            raise _Escalade("agent_indisponible", {"role": role, "essai": essai, "motif": str(e)})
         self.tokens += reponse.tokens_entree + reponse.tokens_sortie
         if reponse.stop_reason == "refusal":
             raise _Escalade("refus_du_modele", {"role": role, "essai": essai})
@@ -128,6 +137,10 @@ class _Execution:
                          "peut être incomplète, essai échoué.")
         if reponse.contenu is None:
             return Motif("AGENT", "REPONSE_NON_JSON", f"Réponse du rôle {role} : pas un objet JSON valide, essai échoué.")
+        erreurs = _erreurs_schema(reponse)
+        if erreurs:
+            return Motif("AGENT", "REPONSE_HORS_SCHEMA",
+                         f"Réponse du rôle {role} non conforme au schéma attendu, essai échoué : " + " ; ".join(erreurs[:10]))
         return None
 
     def refus_precedents(self) -> list[dict]:
@@ -278,14 +291,14 @@ class _Execution:
 
     def synthese(self, raison: str, essais: int) -> str | None:
         """Synthèse du rapporteur. Pas d'appel si le plafond de tokens ou un refus est en cause."""
-        if raison in ("plafond_tokens_depasse", "refus_du_modele"):
+        if raison in ("plafond_tokens_depasse", "refus_du_modele", "agent_indisponible"):
             return None
         try:
             reponse = self.agent.repondre("rapporteur", {"role": "rapporteur", "faits": self.faits(raison)}, essais or None)
         except Exception:
             return None
         self.tokens += reponse.tokens_entree + reponse.tokens_sortie
-        if reponse.stop_reason != "end_turn" or reponse.contenu is None:
+        if reponse.stop_reason != "end_turn" or reponse.contenu is None or _erreurs_schema(reponse):
             return None
         return reponse.contenu.get("synthese")
 
@@ -302,6 +315,7 @@ LIBELLES_RAISON = {
     "refus_du_modele": "le modèle a refusé de répondre",
     "plafond_tokens_depasse": "le plafond de tokens de l'exécution a été dépassé",
     "questions_pour_un_humain": "l'agent a besoin d'informations qu'il ne trouve pas dans les données",
+    "agent_indisponible": "l'agent n'a pas répondu dans le délai (agent manuel : fichier de réponse absent ou vide)",
     "aucune_anomalie_corrigeable_par_un_agent": "aucune anomalie bloquante n'est corrigeable par un agent",
 }
 

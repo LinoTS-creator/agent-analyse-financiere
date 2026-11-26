@@ -182,6 +182,46 @@ def _valider(valeur, schema: dict, chemin: str) -> list[str]:
     return erreurs
 
 
+def valider_strictement(valeur, schema: dict, chemin: str = "reponse") -> list[str]:
+    """Validation COMPLÈTE d'une valeur selon un schéma du sous-ensemble utilisé ici, comme
+    la sortie structurée de l'API la garantirait : types, const, enum, pattern, champs
+    obligatoires, aucun champ en plus, minItems, anyOf. Sert à l'agent manuel, dont la
+    réponse est écrite à la main et n'a donc AUCUNE garantie de forme. Enum et const sont
+    comparés sans tenir compte de la casse (même règle que _normaliser)."""
+    if "anyOf" in schema:
+        essais = [valider_strictement(valeur, branche, chemin) for branche in schema["anyOf"]]
+        if any(not e for e in essais):
+            return []
+        type_op = _normaliser(valeur.get("type")) if isinstance(valeur, dict) else None
+        for branche, erreurs in zip(schema["anyOf"], essais):
+            if type_op is not None and _normaliser(branche.get("properties", {}).get("type", {}).get("const")) == type_op:
+                return erreurs
+        return [f"{chemin} : ne correspond à aucune des formes autorisées"]
+    attendu = _TYPES[schema["type"]]
+    if not isinstance(valeur, attendu) or (attendu is int and isinstance(valeur, bool)):
+        return [f"{chemin} : {schema['type']} attendu"]
+    if "const" in schema and _normaliser(valeur) != _normaliser(schema["const"]):
+        return [f"{chemin} : « {schema['const']} » attendu"]
+    if "enum" in schema and _normaliser(valeur) not in {_normaliser(v) for v in schema["enum"]}:
+        return [f"{chemin} : « {valeur} » n'est pas une valeur autorisée ({', '.join(schema['enum'])})"]
+    if "pattern" in schema and not re.fullmatch(schema["pattern"].strip("^$"), valeur):
+        return [f"{chemin} : « {valeur} » ne respecte pas le format {schema['pattern']}"]
+    erreurs: list[str] = []
+    if attendu is dict:
+        erreurs += [f"{chemin} : champ « {c} » non autorisé" for c in valeur if c not in schema["properties"]]
+        for cle in schema["required"]:
+            if cle not in valeur:
+                erreurs.append(f"{chemin} : champ « {cle} » manquant")
+            else:
+                erreurs.extend(valider_strictement(valeur[cle], schema["properties"][cle], f"{chemin}.{cle}"))
+    if attendu is list:
+        if len(valeur) < schema.get("minItems", 0):
+            erreurs.append(f"{chemin} : au moins {schema['minItems']} élément(s) attendu(s)")
+        for i, element in enumerate(valeur):
+            erreurs.extend(valider_strictement(element, schema["items"], f"{chemin}[{i}]"))
+    return erreurs
+
+
 def _montant(texte: str) -> Decimal:
     return lire_montant(texte)   # le motif a déjà validé la forme « 1234.56 »
 

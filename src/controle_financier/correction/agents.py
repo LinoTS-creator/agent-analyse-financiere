@@ -37,6 +37,8 @@ class ReponseAgent:
     request_id: str | None = None
     tokens_entree: int = 0
     tokens_sortie: int = 0
+    origine: str | None = None      # ex. « agent manuel » ; None pour l'API et l'agent factice
+    details: dict | None = None     # métadonnées journalisées (empreintes des fichiers, erreurs de schéma…)
 
     @property
     def contenu(self) -> dict | None:
@@ -50,6 +52,11 @@ class ReponseAgent:
 
 class Agent(Protocol):
     def repondre(self, role: str, requete: dict) -> ReponseAgent: ...
+
+
+class AgentIndisponible(Exception):
+    """L'agent n'a pas répondu (ex. agent manuel : aucun fichier de réponse dans le délai).
+    La boucle en fait une ESCALADE ; l'événement est journalisé pour que le rejeu le reproduise."""
 
 
 class ErreurRejeu(Exception):
@@ -72,7 +79,17 @@ class AgentEnregistre:
         _verifier_role(role)
         empreinte_requete = self.journal.stocker(requete)
         self.journal.ajouter("requete_agent", essai, role=role, requete={"objet": empreinte_requete})
-        reponse = self.agent.repondre(role, requete)
+        try:
+            reponse = self.agent.repondre(role, requete)
+        except AgentIndisponible as e:
+            self.journal.ajouter("agent_indisponible", essai, role=role, requete_sha256=empreinte_requete, motif=str(e))
+            raise
+        # Champs ajoutés seulement s'ils existent : les journaux des autres agents restent inchangés.
+        supplement = {}
+        if reponse.origine is not None:
+            supplement["origine"] = reponse.origine
+        if reponse.details is not None:
+            supplement["details"] = reponse.details
         self.journal.ajouter(
             "reponse_agent", essai,
             role=role,
@@ -83,6 +100,7 @@ class AgentEnregistre:
             stop_reason=reponse.stop_reason,
             tokens_entree=reponse.tokens_entree,
             tokens_sortie=reponse.tokens_sortie,
+            **supplement,
         )
         return reponse
 
@@ -95,7 +113,7 @@ class AgentRejoue:
         problemes = verifier_journal(self.dossier, complet=complet, ancre=ancre)
         if problemes:
             raise ErreurRejeu("Journal à rejouer non intègre : " + " ; ".join(problemes))
-        self._reponses = [e for e in lire_journal(self.dossier) if e["type"] == "reponse_agent"]
+        self._reponses = [e for e in lire_journal(self.dossier) if e["type"] in ("reponse_agent", "agent_indisponible")]
         self._position = 0
 
     @property
@@ -116,6 +134,8 @@ class AgentRejoue:
                 "(divergence : données, configuration ou code modifiés)."
             )
         self._position += 1
+        if evt["type"] == "agent_indisponible":
+            raise AgentIndisponible(d["motif"])
         return ReponseAgent(
             texte_brut=lire_objet(self.dossier, d["reponse"]["objet"]).decode("utf-8"),
             stop_reason=d["stop_reason"],
@@ -123,4 +143,6 @@ class AgentRejoue:
             request_id=d["request_id"],
             tokens_entree=d["tokens_entree"],
             tokens_sortie=d["tokens_sortie"],
+            origine=d.get("origine"),
+            details=d.get("details"),
         )
