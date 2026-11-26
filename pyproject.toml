@@ -10,9 +10,15 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []   # bibliothèque standard uniquement (pytest sert seulement aux tests)
 
+[project.optional-dependencies]
+# SDK utilisé UNIQUEMENT par controle_financier.correction.agents_api (lot 5), version figée.
+api = ["anthropic==2.14.0"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]   # les tests fonctionnent même avant « pip install -e . »
 testpaths = ["tests"]
+markers = ["api: appelle la vraie API Claude (payant) ; exclu par défaut, lancer avec -m api et l'accord de l'utilisateur"]
+addopts = "-m 'not api'"

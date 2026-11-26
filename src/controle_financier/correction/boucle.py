@@ -121,9 +121,11 @@ class _Execution:
 
     @staticmethod
     def probleme_reponse(reponse: ReponseAgent, role: str) -> Motif | None:
-        if reponse.stop_reason == "max_tokens":
+        if reponse.stop_reason in ("max_tokens", "model_context_window_exceeded"):
+            # Documentation « Handling stop reasons » : réponse coupée, à traiter comme incomplète.
             return Motif("AGENT", "REPONSE_TRONQUEE_MAX_TOKENS",
-                         f"Réponse du rôle {role} coupée (stop_reason max_tokens) : peut être incomplète, essai échoué.")
+                         f"Réponse du rôle {role} coupée (stop_reason {reponse.stop_reason}) : "
+                         "peut être incomplète, essai échoué.")
         if reponse.contenu is None:
             return Motif("AGENT", "REPONSE_NON_JSON", f"Réponse du rôle {role} : pas un objet JSON valide, essai échoué.")
         return None
