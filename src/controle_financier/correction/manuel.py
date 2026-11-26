@@ -8,9 +8,10 @@ Pour chaque appel, derrière l'interface Agent existante :
   2. il attend le fichier <n>_<role>_reponse.json, écrit à la main. Un fichier absent
      ou vide est « pas encore répondu » ; un fichier non vide est lu quand son contenu
      ne change plus entre deux vérifications (fichier en cours d'écriture) ;
-  3. la réponse est traitée EXACTEMENT comme une réponse de l'API : validation stricte
-     du schéma (l'API la garantit, un humain non : on la vérifie donc ici), démasquage,
-     puis garde-fous, cohérence et journal par la boucle habituelle.
+  3. la réponse est démasquée puis rendue à la boucle, qui la traite EXACTEMENT comme
+     une réponse de l'API : normalisation des enum (même fonction, même endroit), puis,
+     parce que l'origine est « agent manuel », validation stricte du schéma (l'API
+     garantit la forme, un humain non), garde-fous, cohérence et journal.
 
 Journal : chaque réponse porte l'origine « agent manuel » et, dans « details », le nom
 et l'empreinte SHA-256 du fichier de requête et du fichier de réponse tels qu'ils ont
@@ -26,12 +27,11 @@ import json
 import time
 from pathlib import Path
 
-from controle_financier.correction.agents import ROLES, AgentIndisponible, ReponseAgent
-from controle_financier.correction.agents_api import _schema_api, construire_requete
+from controle_financier.correction.agents import ORIGINE_MANUELLE, ROLES, AgentIndisponible, ReponseAgent
+from controle_financier.correction.agents_api import construire_requete
 from controle_financier.correction.journal import lire_journal, sha256, verifier_journal
-from controle_financier.correction.schema import valider_strictement
 
-ORIGINE = "agent manuel"
+ORIGINE = ORIGINE_MANUELLE
 MODELE_MANUEL = "agent manuel"          # aucun modèle : c'est un humain qui répond
 CONSIGNE_REPONSE = (
     "Écrire dans le fichier indiqué UN SEUL objet JSON, encodé en UTF-8, conforme à « schema_attendu ». "
@@ -120,18 +120,7 @@ class AgentManuel:
                        f"Écrivez la réponse JSON dans : {chemin_reponse}")
 
         octets_reponse = self._lire_quand_pret(chemin_reponse)
-        try:
-            texte_masque = octets_reponse.decode("utf-8")
-        except UnicodeDecodeError:
-            texte_masque, erreurs = "", ["reponse : fichier non encodé en UTF-8"]
-        else:
-            try:
-                valeur = json.loads(texte_masque)
-            except json.JSONDecodeError as e:
-                erreurs = [f"reponse : JSON invalide ({e.msg}, ligne {e.lineno})"]
-            else:
-                # Même schéma que celui envoyé à l'API (numéros de compte masqués autorisés).
-                erreurs = valider_strictement(valeur, _schema_api(role))
+        texte_masque = octets_reponse.decode("utf-8", errors="replace")   # octets invalides → « � »
 
         return ReponseAgent(
             texte_brut=masque.demasquer(texte_masque),
@@ -146,7 +135,6 @@ class AgentManuel:
                 "requete_fichier_sha256": sha256(octets_requete),
                 "fichier_reponse": chemin_reponse.name,
                 "reponse_fichier_sha256": sha256(octets_reponse),
-                "erreurs_schema": erreurs,
             },
         )
 

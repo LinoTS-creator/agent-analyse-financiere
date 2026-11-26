@@ -28,10 +28,21 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from controle_financier.balance import lire_balance
-from controle_financier.correction.agents import Agent, AgentEnregistre, AgentIndisponible, ReponseAgent
+from controle_financier.correction.agents import (
+    ORIGINES_SANS_GARANTIE_DE_FORME,
+    Agent,
+    AgentEnregistre,
+    AgentIndisponible,
+    ReponseAgent,
+)
 from controle_financier.correction.garde_fous import Motif, empreinte, est_succes, evaluer_proposition
 from controle_financier.correction.journal import Journal, journaliser_evaluation, lire_journal
-from controle_financier.correction.schema import SCHEMA_PROPOSITION, _normaliser
+from controle_financier.correction.schema import (
+    SCHEMA_PROPOSITION,
+    SCHEMAS_PAR_ROLE,
+    normaliser_enums,
+    valider_strictement,
+)
 from controle_financier.montants import montant_en_texte
 from controle_financier.sortie import analyser
 
@@ -84,9 +95,11 @@ def _corrigeables(controle: dict) -> list[dict]:
             if a["gravite"] == "bloquante" and a["action_suggeree"]["correction_par_agent_autorisee"]]
 
 
-def _erreurs_schema(reponse: ReponseAgent) -> list[str]:
-    """Erreurs de schéma relevées par l'agent lui-même (agent manuel). L'API, elle, garantit la forme."""
-    return list((reponse.details or {}).get("erreurs_schema") or [])
+def contenu(reponse: ReponseAgent, role: str) -> dict | None:
+    """SEUL point d'entrée du contenu d'une réponse, pour TOUS les agents (API, manuel,
+    factice, rejeu) : JSON lu, puis enum normalisées (casse, espaces) par normaliser_enums."""
+    valeur = reponse.contenu
+    return None if valeur is None else normaliser_enums(valeur, SCHEMAS_PAR_ROLE[role])
 
 
 def comparer(controle_avant: dict, controle_apres: dict) -> list[Motif]:
@@ -135,9 +148,13 @@ class _Execution:
             return Motif("AGENT", "REPONSE_TRONQUEE_MAX_TOKENS",
                          f"Réponse du rôle {role} coupée (stop_reason {reponse.stop_reason}) : "
                          "peut être incomplète, essai échoué.")
-        if reponse.contenu is None:
+        valeur = contenu(reponse, role)
+        if valeur is None:
             return Motif("AGENT", "REPONSE_NON_JSON", f"Réponse du rôle {role} : pas un objet JSON valide, essai échoué.")
-        erreurs = _erreurs_schema(reponse)
+        # L'API garantit la forme (sortie structurée) ; l'agent manuel, non : validation stricte,
+        # APRÈS la normalisation des enum.
+        erreurs = (valider_strictement(valeur, SCHEMAS_PAR_ROLE[role])
+                   if reponse.origine in ORIGINES_SANS_GARANTIE_DE_FORME else [])
         if erreurs:
             return Motif("AGENT", "REPONSE_HORS_SCHEMA",
                          f"Réponse du rôle {role} non conforme au schéma attendu, essai échoué : " + " ; ".join(erreurs[:10]))
@@ -158,7 +175,7 @@ class _Execution:
         motif = self.probleme_reponse(plan, "analyste")
         reponse = None
         if motif is None:
-            reponse = self.appeler("correcteur", {"role": "correcteur", **commun, "plan": plan.contenu,
+            reponse = self.appeler("correcteur", {"role": "correcteur", **commun, "plan": contenu(plan, "analyste"),
                                                   "schema": SCHEMA_PROPOSITION}, n)
             motif = self.probleme_reponse(reponse, "correcteur")
         if motif is not None:
@@ -167,7 +184,7 @@ class _Execution:
                                  anomalies_disparues=[], anomalies_apparues=[])
             return False
 
-        proposition = reponse.contenu
+        proposition = contenu(reponse, "correcteur")
         resultat = evaluer_proposition(self.courant, self.chemin_config, proposition,
                                        self.dossier / f"essai_{n}" / "balance.csv", self.p.date)
         journaliser_evaluation(self.journal, n, resultat)
@@ -204,10 +221,11 @@ class _Execution:
                                           "lignes_citees": citees}, n)
         motif = self.probleme_reponse(avis, "coherence")
         if motif is None:
-            valeur = _normaliser(avis.contenu.get("avis"))
+            lu = contenu(avis, "coherence")
+            valeur = lu.get("avis")
             if valeur == "non_conforme":
                 motif = Motif("COHERENCE", "COHERENCE_NON_CONFORME",
-                              f"L'agent de cohérence juge la proposition non conforme : {avis.contenu.get('motif', '')}")
+                              f"L'agent de cohérence juge la proposition non conforme : {lu.get('motif', '')}")
             elif valeur != "conforme":
                 motif = Motif("COHERENCE", "AVIS_ILLISIBLE", f"Avis de cohérence « {valeur} » : ni conforme ni non_conforme.")
         if motif is not None:
@@ -298,9 +316,9 @@ class _Execution:
         except Exception:
             return None
         self.tokens += reponse.tokens_entree + reponse.tokens_sortie
-        if reponse.stop_reason != "end_turn" or reponse.contenu is None or _erreurs_schema(reponse):
+        if reponse.stop_reason != "end_turn" or self.probleme_reponse(reponse, "rapporteur") is not None:
             return None
-        return reponse.contenu.get("synthese")
+        return contenu(reponse, "rapporteur").get("synthese")
 
     def dossier_escalade(self, raison: str, ancre: str, details: dict) -> dict:
         faits = self.faits(raison)

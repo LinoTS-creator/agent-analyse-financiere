@@ -83,6 +83,28 @@ SCHEMA_PROPOSITION: dict = _objet({
 })
 
 
+# Schémas de réponse des autres rôles (mêmes limites que SCHEMA_PROPOSITION).
+_COURT = {"type": "string", "description": "Une ou deux phrases."}
+
+SCHEMAS_PAR_ROLE = {
+    "analyste": _objet({
+        "hypotheses": {"type": "array", "items": _objet({
+            "anomalie": {"type": "string"},
+            "hypothese": _COURT,
+            "ligne_indice": {"type": "integer"},
+            "confiance": {"type": "string", "enum": ["faible", "moyenne", "forte"]},
+        })},
+        "questions": {"type": "array", "items": _objet({"anomalie": {"type": "string"}, "question": _COURT})},
+    }),
+    "correcteur": SCHEMA_PROPOSITION,
+    "coherence": _objet({
+        "avis": {"type": "string", "enum": ["conforme", "non_conforme"]},
+        "motif": _COURT,
+    }),
+    "rapporteur": _objet({"synthese": {"type": "string", "description": "Synthèse en français, cinq phrases au plus."}}),
+}
+
+
 # ---------------------------------------------------------------------------
 # Objets Python
 # ---------------------------------------------------------------------------
@@ -142,10 +164,34 @@ _TYPES = {"object": dict, "array": list, "string": str, "integer": int}
 
 
 def _normaliser(valeur):
-    """Forme normalisée d'une valeur d'enum / const : la documentation (sortie structurée,
-    « Invalid outputs ») indique que la CASSE des valeurs enum n'est pas garantie.
-    On compare donc sans tenir compte de la casse, et on enregistre la forme normalisée."""
+    """Forme de comparaison d'une valeur d'enum / const : sans casse, sans espaces autour."""
     return valeur.strip().lower() if isinstance(valeur, str) else valeur
+
+
+def normaliser_enums(valeur, schema: dict):
+    """SEUL endroit où la casse des enum est traitée (règle du lot 2) : la documentation
+    (sortie structurée, « Invalid outputs ») indique que la CASSE des valeurs enum n'est
+    pas garantie. Renvoie une COPIE où chaque valeur d'enum / const reconnue, quelle que
+    soit sa casse et avec ou sans espaces autour, est remplacée par sa forme canonique
+    (« Ventiler » → « ventiler »). Une valeur inconnue (« Supprimer ») reste telle quelle :
+    la validation la refuse ensuite. Le reste n'est pas modifié. Toutes les validations
+    (lire_proposition, valider_strictement) s'appliquent APRÈS cette normalisation."""
+    if "anyOf" in schema:
+        if isinstance(valeur, dict):
+            type_op = _normaliser(valeur.get("type"))
+            for branche in schema["anyOf"]:
+                if _normaliser(branche.get("properties", {}).get("type", {}).get("const")) == type_op:
+                    return normaliser_enums(valeur, branche)
+        return valeur
+    if isinstance(valeur, str) and ("enum" in schema or "const" in schema):
+        autorisees = schema.get("enum", [schema.get("const")])
+        return next((v for v in autorisees if _normaliser(v) == _normaliser(valeur)), valeur)
+    if isinstance(valeur, dict) and "properties" in schema:
+        return {k: normaliser_enums(v, schema["properties"][k]) if k in schema["properties"] else v
+                for k, v in valeur.items()}
+    if isinstance(valeur, list) and "items" in schema:
+        return [normaliser_enums(v, schema["items"]) for v in valeur]
+    return valeur
 
 
 def _valider(valeur, schema: dict, chemin: str) -> list[str]:
@@ -153,7 +199,7 @@ def _valider(valeur, schema: dict, chemin: str) -> list[str]:
     les listes vides sont traitées par les garde-fous (G6 pour la répartition,
     G9 pour les preuves), avec un motif précis."""
     if "anyOf" in schema:
-        type_op = _normaliser(valeur.get("type")) if isinstance(valeur, dict) else None
+        type_op = valeur.get("type") if isinstance(valeur, dict) else None
         if type_op in ("ventiler", "reclasser"):
             branche = _VENTILER if type_op == "ventiler" else _RECLASSER
             return _valider(valeur, branche, chemin)
@@ -162,7 +208,7 @@ def _valider(valeur, schema: dict, chemin: str) -> list[str]:
     attendu = _TYPES[schema["type"]]
     if not isinstance(valeur, attendu) or (attendu is int and isinstance(valeur, bool)):
         return [f"{chemin} : {schema['type']} attendu"]
-    if "const" in schema and _normaliser(valeur) != _normaliser(schema["const"]):
+    if "const" in schema and valeur != schema["const"]:
         return [f"{chemin} : « {schema['const']} » attendu"]
     if "pattern" in schema and not re.fullmatch(schema["pattern"].strip("^$"), valeur):
         return [f"{chemin} : « {valeur} » ne respecte pas le format {schema['pattern']}"]
@@ -186,23 +232,23 @@ def valider_strictement(valeur, schema: dict, chemin: str = "reponse") -> list[s
     """Validation COMPLÈTE d'une valeur selon un schéma du sous-ensemble utilisé ici, comme
     la sortie structurée de l'API la garantirait : types, const, enum, pattern, champs
     obligatoires, aucun champ en plus, minItems, anyOf. Sert à l'agent manuel, dont la
-    réponse est écrite à la main et n'a donc AUCUNE garantie de forme. Enum et const sont
-    comparés sans tenir compte de la casse (même règle que _normaliser)."""
+    réponse est écrite à la main et n'a donc AUCUNE garantie de forme. La valeur doit
+    déjà être passée par normaliser_enums : enum et const sont ici comparés EXACTEMENT."""
     if "anyOf" in schema:
         essais = [valider_strictement(valeur, branche, chemin) for branche in schema["anyOf"]]
         if any(not e for e in essais):
             return []
-        type_op = _normaliser(valeur.get("type")) if isinstance(valeur, dict) else None
+        type_op = valeur.get("type") if isinstance(valeur, dict) else None
         for branche, erreurs in zip(schema["anyOf"], essais):
-            if type_op is not None and _normaliser(branche.get("properties", {}).get("type", {}).get("const")) == type_op:
+            if type_op is not None and branche.get("properties", {}).get("type", {}).get("const") == type_op:
                 return erreurs
         return [f"{chemin} : ne correspond à aucune des formes autorisées"]
     attendu = _TYPES[schema["type"]]
     if not isinstance(valeur, attendu) or (attendu is int and isinstance(valeur, bool)):
         return [f"{chemin} : {schema['type']} attendu"]
-    if "const" in schema and _normaliser(valeur) != _normaliser(schema["const"]):
+    if "const" in schema and valeur != schema["const"]:
         return [f"{chemin} : « {schema['const']} » attendu"]
-    if "enum" in schema and _normaliser(valeur) not in {_normaliser(v) for v in schema["enum"]}:
+    if "enum" in schema and valeur not in schema["enum"]:
         return [f"{chemin} : « {valeur} » n'est pas une valeur autorisée ({', '.join(schema['enum'])})"]
     if "pattern" in schema and not re.fullmatch(schema["pattern"].strip("^$"), valeur):
         return [f"{chemin} : « {valeur} » ne respecte pas le format {schema['pattern']}"]
@@ -227,7 +273,9 @@ def _montant(texte: str) -> Decimal:
 
 
 def lire_proposition(donnees) -> tuple[Proposition | None, list[str]]:
-    """Valide la forme (schéma) et convertit en objets. Renvoie (proposition, erreurs de forme)."""
+    """Normalise les enum, valide la forme (schéma) et convertit en objets.
+    Renvoie (proposition, erreurs de forme)."""
+    donnees = normaliser_enums(donnees, SCHEMA_PROPOSITION)
     erreurs = _valider(donnees, SCHEMA_PROPOSITION, "proposition")
     if erreurs:
         return None, erreurs
@@ -235,7 +283,7 @@ def lire_proposition(donnees) -> tuple[Proposition | None, list[str]]:
     try:
         for op in donnees["operations"]:
             preuves = tuple(Preuve(p["ligne"], p["numero_compte"], p["libelle"]) for p in op["preuves"])
-            if _normaliser(op["type"]) == "ventiler":   # « Ventiler » → enregistré comme Ventiler
+            if op["type"] == "ventiler":                # déjà normalisé : « Ventiler » → « ventiler »
                 operations.append(Ventiler(
                     op["anomalie"], op["compte_source"],
                     tuple(Part(p["compte"], _montant(p["debit"]), _montant(p["credit"])) for p in op["repartition"]),

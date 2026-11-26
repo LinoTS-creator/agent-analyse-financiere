@@ -27,6 +27,10 @@ from controle_financier.correction.journal import (
 )
 
 ROLES = ("analyste", "correcteur", "coherence", "rapporteur")
+ORIGINE_MANUELLE = "agent manuel"
+# Origines dont la FORME de réponse n'est pas garantie (pas de sortie structurée de l'API) :
+# la boucle valide alors strictement le schéma, après normalisation des enum.
+ORIGINES_SANS_GARANTIE_DE_FORME = frozenset({ORIGINE_MANUELLE})
 
 
 @dataclass(frozen=True)

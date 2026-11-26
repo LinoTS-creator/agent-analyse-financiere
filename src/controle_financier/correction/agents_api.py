@@ -35,7 +35,7 @@ import os
 import re
 
 from controle_financier.correction.agents import ROLES, ReponseAgent
-from controle_financier.correction.schema import SCHEMA_PROPOSITION
+from controle_financier.correction.schema import SCHEMAS_PAR_ROLE
 
 MODELES = {
     "analyste": "claude-opus-5-5",
@@ -44,6 +44,12 @@ MODELES = {
     "rapporteur": "claude-haiku-5-5",
 }
 EFFORTS = {"analyste": "high", "correcteur": "high", "coherence": "high", "rapporteur": "low"}
+# Niveaux acceptés par --effort (rôles Opus seulement ; le rapporteur reste à « low »).
+# « xhigh » et « max » existent sur Opus 5.5, mais la page « Effort » demande alors un
+# max_tokens élevé : avec MAX_TOKENS = 16 000 (requêtes non diffusées), la réponse
+# risquerait d'être coupée. Ils sont donc exclus.
+EFFORTS_AUTORISES = ("low", "medium", "high")
+ROLES_A_EFFORT_REGLABLE = ("analyste", "correcteur", "coherence")
 MAX_TOKENS = 16_000          # requêtes non diffusées en continu : sous le délai HTTP du SDK
 VARIABLE_CLE = "ANTHROPIC_API_KEY"
 
@@ -73,29 +79,7 @@ def creer_client():
 # Schémas de réponse par rôle (mêmes limites que SCHEMA_PROPOSITION)
 # ---------------------------------------------------------------------------
 
-def _objet(proprietes: dict) -> dict:
-    return {"type": "object", "additionalProperties": False, "required": list(proprietes), "properties": proprietes}
-
-
-_COURT = {"type": "string", "description": "Une ou deux phrases."}
-
-SCHEMAS = {
-    "analyste": _objet({
-        "hypotheses": {"type": "array", "items": _objet({
-            "anomalie": {"type": "string"},
-            "hypothese": _COURT,
-            "ligne_indice": {"type": "integer"},
-            "confiance": {"type": "string", "enum": ["faible", "moyenne", "forte"]},
-        })},
-        "questions": {"type": "array", "items": _objet({"anomalie": {"type": "string"}, "question": _COURT})},
-    }),
-    "correcteur": SCHEMA_PROPOSITION,
-    "coherence": _objet({
-        "avis": {"type": "string", "enum": ["conforme", "non_conforme"]},
-        "motif": _COURT,
-    }),
-    "rapporteur": _objet({"synthese": {"type": "string", "description": "Synthèse en français, cinq phrases au plus."}}),
-}
+SCHEMAS = SCHEMAS_PAR_ROLE          # défini dans schema.py (partagé avec la boucle)
 
 
 def _schema_api(role: str) -> dict:
@@ -206,7 +190,16 @@ def bloc_donnees(requete: dict, masque: MasqueTiers) -> str:
     return f"<donnees>\n{contenu}\n</donnees>"
 
 
-def construire_requete(role: str, requete: dict) -> tuple[dict, MasqueTiers]:
+def effort_du_role(role: str, effort: str | None = None) -> str:
+    """Effort envoyé pour ce rôle : `effort` (option --effort) remplace celui des rôles Opus."""
+    if effort is None or role not in ROLES_A_EFFORT_REGLABLE:
+        return EFFORTS[role]
+    if effort not in EFFORTS_AUTORISES:
+        raise ValueError(f"Effort « {effort} » non autorisé (liste fermée : {', '.join(EFFORTS_AUTORISES)}).")
+    return effort
+
+
+def construire_requete(role: str, requete: dict, effort: str | None = None) -> tuple[dict, MasqueTiers]:
     """Paramètres de client.messages.create, et le masque (qui reste local)."""
     if role not in ROLES:
         raise ValueError(f"Rôle inconnu : {role}")
@@ -221,7 +214,7 @@ def construire_requete(role: str, requete: dict) -> tuple[dict, MasqueTiers]:
             "content": "Voici les données de travail. Réponds au format demandé.\n\n" + bloc_donnees(donnees, masque),
         }],
         "output_config": {
-            "effort": EFFORTS[role],
+            "effort": effort_du_role(role, effort),
             "format": {"type": "json_schema", "schema": _schema_api(role)},
         },
     }
@@ -231,11 +224,14 @@ def construire_requete(role: str, requete: dict) -> tuple[dict, MasqueTiers]:
 class AgentAPI:
     """Agent réel. `client` est injectable (faux client pour les tests hors réseau)."""
 
-    def __init__(self, client=None):
+    def __init__(self, client=None, effort: str | None = None):
+        if effort is not None:
+            effort_du_role("correcteur", effort)            # refus immédiat d'un effort inconnu
+        self.effort = effort
         self._client = client if client is not None else creer_client()
 
     def repondre(self, role: str, requete: dict) -> ReponseAgent:
-        parametres, masque = construire_requete(role, requete)
+        parametres, masque = construire_requete(role, requete, self.effort)
         message = self._client.messages.create(**parametres)
         texte = "".join(getattr(b, "text", "") for b in message.content if getattr(b, "type", None) == "text")
         usage = message.usage
@@ -248,4 +244,5 @@ class AgentAPI:
             request_id=getattr(message, "_request_id", None) or message.id,
             tokens_entree=entree,
             tokens_sortie=usage.output_tokens,
+            details={"effort": parametres["output_config"]["effort"]},   # effort réellement demandé, journalisé
         )

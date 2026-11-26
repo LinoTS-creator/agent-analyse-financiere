@@ -103,7 +103,8 @@ def test_reponse_valide_boucle_complete_journal_et_rejeu(tmp_path):
         assert (d["tokens_entree"], d["tokens_sortie"]) == (0, 0)
         assert d["details"]["requete_fichier_sha256"] == sha256((dossier / d["details"]["fichier_requete"]).read_bytes())
         assert d["details"]["reponse_fichier_sha256"] == sha256((dossier / d["details"]["fichier_reponse"]).read_bytes())
-        assert d["details"]["erreurs_schema"] == []
+        assert set(d["details"]) == {"fichier_requete", "requete_fichier_sha256",
+                                     "fichier_reponse", "reponse_fichier_sha256"}
     assert r.tokens_utilises == 0
     assert verifier_fichiers_manuels(r.dossier / "journal", dossier, ancre=r.rapport["journal"]["ancre"]) == []
 
@@ -153,7 +154,6 @@ def test_reponse_ecrite_en_plusieurs_fois_lue_une_fois_stable(tmp_path):
     agent = AgentManuel(dossier, delai_max=10, intervalle=1, attendre=humain)
     r = agent.repondre("rapporteur", {"role": "rapporteur", "faits": {}})
     assert r.contenu == {"synthese": "Premier jet complet."}
-    assert r.details["erreurs_schema"] == []
 
 
 # ==========================================================================
@@ -174,9 +174,7 @@ def test_correcteur_hors_schema_essai_echoue_puis_succes(tmp_path, fautive, erre
     assert (r.statut, r.essais_utilises) == ("succes", 2)
     assert motifs_garde_fou(r)[0] == ["REPONSE_HORS_SCHEMA"]
     assert erreur in evenements(r, "garde_fou")[0]["donnees"]["motifs"][0]["message"]
-    correcteur = [e for e in evenements(r, "reponse_agent") if e["donnees"]["role"] == "correcteur"]
-    assert any(erreur in m for m in correcteur[0]["donnees"]["details"]["erreurs_schema"])
-    assert correcteur[1]["donnees"]["details"]["erreurs_schema"] == []
+    assert motifs_garde_fou(r)[1] == []                       # essai 2 : réponse conforme, acceptée
 
 
 def test_analyste_hors_schema_enum_inconnu_essai_echoue(tmp_path):
@@ -352,3 +350,54 @@ def test_commande_agent_manuel_dossier_d_attente_occupe(tmp_path, capsys):
 
 def test_commande_agent_inconnu(tmp_path):
     assert main(["--agent", "magique", "b.csv", "-d", str(tmp_path / "x")]) == 3
+
+
+# ==========================================================================
+# Casse des enum : même règle (lot 2) et même endroit pour l'API et l'agent manuel
+# ==========================================================================
+
+from controle_financier.correction.factice import AgentFactice          # noqa: E402
+from controle_financier.correction.schema import SCHEMA_PROPOSITION, normaliser_enums  # noqa: E402
+
+
+def _avec_type(type_op):
+    return proposition({**ventiler_609(), "type": type_op}, reclasser_600())
+
+
+@pytest.mark.parametrize("ecrit", ["Ventiler", "VENTILER", " ventiler ", "vEnTiLeR"])
+def test_reponse_manuelle_ventiler_quelle_que_soit_la_casse_acceptee(tmp_path, ecrit):
+    agent, _, _ = agent_manuel(tmp_path, correcteur=[_avec_type(ecrit)],
+                               coherence=[{"avis": " Conforme", "motif": "ok"}])
+    r = scenario(tmp_path, agent)
+    assert (r.statut, r.essais_utilises) == ("succes", 1)
+    requete_coherence = json.loads(next(p for p in (tmp_path / "travail" / "run" / "attente").iterdir()
+                                        if p.name == "03_coherence_requete.json").read_text(encoding="utf-8"))
+    assert '"type": "ventiler"' in requete_coherence["message"]          # forme canonique transmise
+
+
+@pytest.mark.parametrize("ecrit", ["Supprimer", "supprimer", "SUPPRIMER", " Supprimer "])
+def test_reponse_manuelle_supprimer_refusee_quelle_que_soit_la_casse(tmp_path, ecrit):
+    agent, _, _ = agent_manuel(tmp_path, correcteur=[_avec_type(ecrit), VALIDE])
+    r = scenario(tmp_path, agent)
+    assert (r.statut, r.essais_utilises) == ("succes", 2)
+    assert motifs_garde_fou(r)[0] == ["REPONSE_HORS_SCHEMA"]
+    assert "aucune des formes autorisées" in evenements(r, "garde_fou")[0]["donnees"]["motifs"][0]["message"]
+
+
+@pytest.mark.parametrize("ecrit, accepte", [("Ventiler", True), (" VENTILER ", True),
+                                            ("Supprimer", False), ("SUPPRIMER", False)])
+def test_meme_regle_pour_l_agent_api_factice(tmp_path, ecrit, accepte):
+    # Chemin « API » (agent factice, forme garantie) : même normalisation, même décision.
+    r = scenario(tmp_path, AgentFactice(correcteur=[_avec_type(ecrit), VALIDE]))
+    assert r.statut == "succes" and r.essais_utilises == (1 if accepte else 2)
+    if not accepte:     # forme garantie : pas de validation stricte, c'est G6 (lire_proposition) qui refuse
+        assert motifs_garde_fou(r)[0] == ["SCHEMA_INVALIDE", "GARDE_FOUS_NON_EVALUES"]
+        assert "inconnue" in evenements(r, "garde_fou")[0]["donnees"]["motifs"][0]["message"]
+
+
+def test_normaliser_enums_forme_canonique_et_valeur_inconnue_conservee():
+    donnees = proposition({**ventiler_609(), "type": " Ventiler "}, {**reclasser_600(), "type": "Supprimer"})
+    norme = normaliser_enums(donnees, SCHEMA_PROPOSITION)
+    assert [op["type"] for op in norme["operations"]] == ["ventiler", "Supprimer"]
+    assert donnees["operations"][0]["type"] == " Ventiler "               # copie : l'original est intact
+    assert norme["operations"][0]["justification"] == ventiler_609()["justification"]   # le reste intact
