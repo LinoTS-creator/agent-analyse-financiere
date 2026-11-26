@@ -499,3 +499,242 @@ composantes = [
   { element = "produits_cession_actifs",               signe = "-" }, # 775
   { element = "quote_part_subventions_investissement", signe = "-" }, # 777
 ]
+
+# =============================================================================
+# BILAN FONCTIONNEL — rattachement des comptes de bilan (classes 1 à 5)
+# =============================================================================
+# Même principe que les rubriques : chaque compte des classes listées dans
+# [bilan] classes DOIT correspondre à une racine (la plus longue l'emporte) ;
+# sinon COMPTE_BILAN_NON_CLASSE (bloquante), ou COMPTE_BILAN_NON_CLASSE_SOLDE_NUL
+# (information) si son solde vaut exactement 0.
+#
+# « masse » (liste fermée) fixe le côté et le sens du montant :
+#   emplois_stables, actif_circulant_exploitation, actif_circulant_hors_exploitation,
+#   tresorerie_active                       → montant = débit − crédit
+#   ressources_stables, passif_circulant_exploitation,
+#   passif_circulant_hors_exploitation, tresorerie_passive → montant = crédit − débit
+# Valeurs BRUTES à l'actif : amortissements et dépréciations (28, 29, 39, 49, 59)
+# sont des ressources stables.
+#
+# « si_solde_inverse » (facultatif) : poste de l'AUTRE côté où va le compte quand
+# son solde est de sens inverse. Appliqué COMPTE PAR COMPTE, jamais au total d'une
+# racine (5121 débiteur → disponibilités ; 5122 créditeur → concours bancaires).
+# Sans si_solde_inverse, un solde de sens inverse DIMINUE le poste (déduction
+# voulue : 109 capital non appelé, 169 primes de remboursement, 119 report à
+# nouveau débiteur, 139 subventions virées au résultat).
+#
+# Comptes VOLONTAIREMENT non rattachés : 18 (comptes de liaison), 471 à 475
+# (comptes d'attente), 488 (répartition périodique), 58 (virements internes) :
+# après inventaire, ils doivent être soldés ; un solde non nul est bloquant.
+# =============================================================================
+
+[bilan]
+classes = ["1", "2", "3", "4", "5"]
+resultat = "resultat_net"          # SIG ajouté aux capitaux propres (le résultat de l'exercice n'est pas encore dans le 12)
+
+# ----------------------------------------------------------------- emplois stables
+[bilan.postes.immobilisations_incorporelles]
+libelle = "Immobilisations incorporelles (brut)"
+masse = "emplois_stables"
+racines = [
+  { racine = "20", commentaire = "201 frais d'établissement, 203 R&D, 205 concessions et logiciels, 206 droit au bail, 207 fonds commercial, 208 autres" },
+]
+
+[bilan.postes.immobilisations_corporelles]
+libelle = "Immobilisations corporelles (brut)"
+masse = "emplois_stables"
+racines = [
+  { racine = "21", commentaire = "Immobilisations corporelles" },
+  { racine = "22", commentaire = "Immobilisations mises en concession" },
+  { racine = "23", commentaire = "Immobilisations en cours, avances et acomptes versés" },
+]
+
+[bilan.postes.immobilisations_financieres]
+libelle = "Immobilisations financières (brut)"
+masse = "emplois_stables"
+racines = [
+  { racine = "26", commentaire = "Participations et créances rattachées (269 : voir passif hors exploitation)" },
+  { racine = "27", commentaire = "Autres immobilisations financières (titres, prêts, dépôts et cautionnements)" },
+]
+
+[bilan.postes.charges_a_repartir]
+libelle = "Charges à répartir sur plusieurs exercices"
+masse = "emplois_stables"
+racines = [
+  { racine = "481", commentaire = "Charges à répartir (PCG historique)" },
+]
+
+# -------------------------------------------------------------- ressources stables
+[bilan.postes.capitaux_propres]
+libelle = "Capitaux propres (hors résultat de l'exercice, ajouté depuis les SIG)"
+masse = "ressources_stables"
+racines = [
+  { racine = "10", commentaire = "Capital, primes, écarts de réévaluation, réserves, compte de l'exploitant ; 109 capital souscrit non appelé (débiteur) en déduction" },
+  { racine = "11", commentaire = "Report à nouveau (110 créditeur ; 119 débiteur en déduction)" },
+  { racine = "12", commentaire = "Résultat d'un exercice précédent en instance d'affectation (120 bénéfice ; 129 perte en déduction)" },
+  { racine = "13", commentaire = "Subventions d'investissement (139 inscrites au résultat, en déduction)" },
+  { racine = "14", commentaire = "Provisions réglementées" },
+]
+
+[bilan.postes.amortissements_depreciations]
+libelle = "Amortissements et dépréciations (actif en valeurs brutes)"
+masse = "ressources_stables"
+racines = [
+  { racine = "28", commentaire = "Amortissements des immobilisations" },
+  { racine = "29", commentaire = "Dépréciations des immobilisations" },
+  { racine = "39", commentaire = "Dépréciations des stocks et en-cours" },
+  { racine = "49", commentaire = "Dépréciations des comptes de tiers" },
+  { racine = "59", commentaire = "Dépréciations des comptes financiers" },
+]
+
+[bilan.postes.provisions_risques_charges]
+libelle = "Provisions pour risques et charges"
+masse = "ressources_stables"
+racines = [
+  { racine = "15", commentaire = "Provisions pour risques et pour charges" },
+]
+
+[bilan.postes.dettes_financieres]
+libelle = "Dettes financières stables"
+masse = "ressources_stables"
+racines = [
+  { racine = "16", commentaire = "Emprunts et dettes assimilées (1688 intérêts courus : passif hors exploitation ; 169 primes de remboursement, débiteur, en déduction)" },
+  { racine = "17", commentaire = "Dettes rattachées à des participations" },
+]
+
+# -------------------------------------------------- actif circulant d'exploitation
+[bilan.postes.stocks]
+libelle = "Stocks et en-cours (brut)"
+masse = "actif_circulant_exploitation"
+racines = [
+  { racine = "3", commentaire = "31 à 38 : matières, approvisionnements, en-cours, produits, marchandises (39 : dépréciations, ressources stables)" },
+]
+
+[bilan.postes.fournisseurs_debiteurs]
+libelle = "Fournisseurs débiteurs, avances et acomptes versés sur commandes"
+masse = "actif_circulant_exploitation"
+racines = [
+  { racine = "409", commentaire = "Fournisseurs débiteurs (avances, RRR à obtenir)", si_solde_inverse = "dettes_fournisseurs" },
+]
+
+[bilan.postes.creances_clients]
+libelle = "Créances clients et comptes rattachés"
+masse = "actif_circulant_exploitation"
+racines = [
+  { racine = "41", commentaire = "411 clients, 413 effets à recevoir, 416 douteux, 418 produits non encore facturés (419 : passif)", si_solde_inverse = "avances_recues_clients" },
+]
+
+[bilan.postes.autres_creances_exploitation]
+libelle = "Autres créances d'exploitation (personnel, organismes sociaux, État)"
+masse = "actif_circulant_exploitation"
+racines = [
+  { racine = "425",  commentaire = "Personnel, avances et acomptes", si_solde_inverse = "dettes_sociales" },
+  { racine = "4456", commentaire = "TVA déductible, crédit de TVA (44562 sur immobilisations : hors exploitation)", si_solde_inverse = "dettes_fiscales_exploitation" },
+  { racine = "4458", commentaire = "TVA à régulariser : selon le sens du solde, compte par compte (44586 débiteur ; 44587 créditeur → passif)", si_solde_inverse = "dettes_fiscales_exploitation" },
+]
+
+[bilan.postes.charges_constatees_avance]
+libelle = "Charges constatées d'avance"
+masse = "actif_circulant_exploitation"
+racines = [
+  { racine = "486", commentaire = "Charges constatées d'avance (rattachées à l'exploitation par simplification)" },
+]
+
+# ---------------------------------------------- actif circulant hors exploitation
+[bilan.postes.creances_hors_exploitation]
+libelle = "Créances hors exploitation"
+masse = "actif_circulant_hors_exploitation"
+racines = [
+  { racine = "441",   commentaire = "État, subventions à recevoir" },
+  { racine = "44562", commentaire = "TVA déductible sur immobilisations" },
+  { racine = "4562",  commentaire = "Associés, capital souscrit appelé non versé" },
+  { racine = "462",   commentaire = "Créances sur cessions d'immobilisations" },
+  { racine = "465",   commentaire = "Créances sur cessions de valeurs mobilières de placement" },
+  { racine = "467",   commentaire = "Autres comptes débiteurs ou créditeurs", si_solde_inverse = "dettes_hors_exploitation" },
+  { racine = "4687",  commentaire = "Divers, produits à recevoir" },
+  { racine = "476",   commentaire = "Différences de conversion actif" },
+]
+
+# ------------------------------------------------------------- trésorerie active
+[bilan.postes.valeurs_mobilieres_placement]
+libelle = "Valeurs mobilières de placement"
+masse = "tresorerie_active"
+racines = [
+  { racine = "50", commentaire = "Valeurs mobilières de placement (509 : passif hors exploitation)" },
+]
+
+[bilan.postes.disponibilites]
+libelle = "Disponibilités"
+masse = "tresorerie_active"
+racines = [
+  { racine = "51", commentaire = "Banques et établissements financiers (512 créditeur → concours bancaires ; 519 : trésorerie passive)", si_solde_inverse = "concours_bancaires" },
+  { racine = "53", commentaire = "Caisse" },
+  { racine = "54", commentaire = "Régies d'avances et accréditifs" },
+]
+
+# ------------------------------------------------- passif circulant d'exploitation
+[bilan.postes.dettes_fournisseurs]
+libelle = "Dettes fournisseurs et comptes rattachés"
+masse = "passif_circulant_exploitation"
+racines = [
+  { racine = "40", commentaire = "401 fournisseurs, 403 effets à payer, 408 factures non parvenues (404, 405 : hors exploitation ; 409 : actif)", si_solde_inverse = "fournisseurs_debiteurs" },
+]
+
+[bilan.postes.avances_recues_clients]
+libelle = "Clients créditeurs, avances et acomptes reçus"
+masse = "passif_circulant_exploitation"
+racines = [
+  { racine = "419", commentaire = "Clients créditeurs (avances reçues, RRR à accorder)", si_solde_inverse = "creances_clients" },
+]
+
+[bilan.postes.dettes_sociales]
+libelle = "Dettes sociales"
+masse = "passif_circulant_exploitation"
+racines = [
+  { racine = "42", commentaire = "Personnel (425 avances : actif)", si_solde_inverse = "autres_creances_exploitation" },
+  { racine = "43", commentaire = "Sécurité sociale et autres organismes sociaux", si_solde_inverse = "autres_creances_exploitation" },
+]
+
+[bilan.postes.dettes_fiscales_exploitation]
+libelle = "Dettes fiscales d'exploitation"
+masse = "passif_circulant_exploitation"
+racines = [
+  { racine = "442",  commentaire = "Impôts et taxes recouvrables sur des tiers" },
+  { racine = "4455", commentaire = "TVA à décaisser", si_solde_inverse = "autres_creances_exploitation" },
+  { racine = "4457", commentaire = "TVA collectée", si_solde_inverse = "autres_creances_exploitation" },
+  { racine = "447",  commentaire = "Autres impôts, taxes et versements assimilés", si_solde_inverse = "autres_creances_exploitation" },
+  { racine = "448",  commentaire = "État, charges à payer et produits à recevoir", si_solde_inverse = "autres_creances_exploitation" },
+]
+
+[bilan.postes.produits_constates_avance]
+libelle = "Produits constatés d'avance"
+masse = "passif_circulant_exploitation"
+racines = [
+  { racine = "487", commentaire = "Produits constatés d'avance (rattachés à l'exploitation par simplification)" },
+]
+
+# --------------------------------------------- passif circulant hors exploitation
+[bilan.postes.dettes_hors_exploitation]
+libelle = "Dettes hors exploitation"
+masse = "passif_circulant_hors_exploitation"
+racines = [
+  { racine = "1688", commentaire = "Intérêts courus sur emprunts" },
+  { racine = "269",  commentaire = "Versements restant à effectuer sur titres de participation non libérés" },
+  { racine = "404",  commentaire = "Fournisseurs d'immobilisations" },
+  { racine = "405",  commentaire = "Fournisseurs d'immobilisations, effets à payer" },
+  { racine = "444",  commentaire = "État, impôt sur les bénéfices (débiteur : acomptes → actif hors exploitation)", si_solde_inverse = "creances_hors_exploitation" },
+  { racine = "455",  commentaire = "Associés, comptes courants (s'ils étaient BLOQUÉS, ils iraient en ressources stables : la balance ne permet pas de le savoir)", si_solde_inverse = "creances_hors_exploitation" },
+  { racine = "457",  commentaire = "Associés, dividendes à payer" },
+  { racine = "464",  commentaire = "Dettes sur acquisitions de valeurs mobilières de placement" },
+  { racine = "4686", commentaire = "Divers, charges à payer" },
+  { racine = "477",  commentaire = "Différences de conversion passif" },
+  { racine = "509",  commentaire = "Versements restant à effectuer sur valeurs mobilières de placement non libérées" },
+]
+
+# ------------------------------------------------------------ trésorerie passive
+[bilan.postes.concours_bancaires]
+libelle = "Concours bancaires courants et soldes créditeurs de banque"
+masse = "tresorerie_passive"
+racines = [
+  { racine = "519", commentaire = "Concours bancaires courants" },
+]

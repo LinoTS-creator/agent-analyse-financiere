@@ -8,7 +8,7 @@ CONFIG_CONFLIT_RACINE) et la configuration n'est pas utilisable.
 
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from controle_financier.anomalies import Anomalie, creer_anomalie
@@ -17,6 +17,18 @@ NATURES = ("charge", "produit", "a_ventiler")
 TYPES_SIG = ("sig_pcg", "sous_total")
 METHODES_CAF = ("soustractive", "additive")
 SENS = ("debiteur", "crediteur")
+# Masses du bilan fonctionnel (liste fermée) et leur côté : « actif » → montant = débit − crédit ;
+# « passif » → montant = crédit − débit.
+MASSES_BILAN = {
+    "emplois_stables": "actif",
+    "actif_circulant_exploitation": "actif",
+    "actif_circulant_hors_exploitation": "actif",
+    "tresorerie_active": "actif",
+    "ressources_stables": "passif",
+    "passif_circulant_exploitation": "passif",
+    "passif_circulant_hors_exploitation": "passif",
+    "tresorerie_passive": "passif",
+}
 _FORME_RACINE = re.compile(r"\d+")
 
 
@@ -26,6 +38,24 @@ class Rubrique:
     libelle: str
     nature: str                     # "charge", "produit" ou "a_ventiler"
     racines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PosteBilan:
+    code: str
+    libelle: str
+    masse: str                      # une clé de MASSES_BILAN
+    racines: tuple[str, ...]
+
+    @property
+    def cote(self) -> str:
+        return MASSES_BILAN[self.masse]
+
+
+@dataclass(frozen=True)
+class RattachementBilan:
+    poste: str                      # code du poste
+    si_solde_inverse: str | None    # poste de l'autre côté quand le solde est de sens inverse
 
 
 @dataclass(frozen=True)
@@ -56,6 +86,11 @@ class Configuration:
     sig: tuple[Formule, ...]                  # dans l'ordre de calcul
     caf: dict[str, Formule]                   # "soustractive", "additive"
     cibles_ventilation: dict[str, tuple[str, ...]]  # racine « a_ventiler » → sous-comptes permis
+    # Bilan fonctionnel (section [bilan], facultative : vide si absente)
+    classes_bilan: tuple[str, ...] = ()                 # "1" à "5"
+    bilan_resultat: str | None = None                   # code du SIG ajouté aux capitaux propres
+    postes_bilan: dict[str, PosteBilan] = field(default_factory=dict)
+    index_racines_bilan: dict[str, RattachementBilan] = field(default_factory=dict)
 
     def racine_du_compte(self, numero_compte: str) -> str | None:
         """Racine la plus longue de la configuration qui correspond au compte, ou None."""
@@ -87,6 +122,21 @@ class Configuration:
 
     def est_compte_12(self, numero_compte: str) -> bool:
         return numero_compte.startswith(self.racines_comptes_12)
+
+    @property
+    def bilan_configure(self) -> bool:
+        return bool(self.postes_bilan)
+
+    def est_compte_de_bilan(self, numero_compte: str) -> bool:
+        return numero_compte[:1] in self.classes_bilan
+
+    def rattachement_bilan(self, numero_compte: str) -> RattachementBilan | None:
+        """Rattachement de la racine la plus longue qui correspond au compte, ou None."""
+        for longueur in range(len(numero_compte), 0, -1):
+            r = self.index_racines_bilan.get(numero_compte[:longueur])
+            if r is not None:
+                return r
+        return None
 
 
 @dataclass(frozen=True)
@@ -249,6 +299,9 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
             f"(SIG définis : {', '.join(codes_sig)})."
         ))
 
+    classes_bilan, bilan_resultat, postes_bilan, index_bilan = _lire_bilan(
+        donnees.get("bilan"), tuple(regles.get("classes_a_classer", [])), set(codes_sig), index_racines, erreurs)
+
     if erreurs:
         return ResultatConfiguration(None, tuple(erreurs))
 
@@ -266,6 +319,98 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
             sig=tuple(sig),
             caf=caf,
             cibles_ventilation=cibles_ventilation,
+            classes_bilan=classes_bilan,
+            bilan_resultat=bilan_resultat,
+            postes_bilan=postes_bilan,
+            index_racines_bilan=index_bilan,
         ),
         (),
     )
+
+
+def _lire_bilan(brut, classes_gestion: tuple[str, ...], codes_sig: set[str], index_sig: dict[str, str],
+                erreurs: list[Anomalie]):
+    """Section [bilan] (facultative). Mêmes règles que les rubriques : racines numériques, une
+    racine dans un seul poste (sinon CONFIG_CONFLIT_RACINE), la plus longue l'emporte."""
+    if brut is None:
+        return (), None, {}, {}
+    if not isinstance(brut, dict):
+        erreurs.append(_invalide("[bilan] doit être une table."))
+        return (), None, {}, {}
+
+    classes = brut.get("classes")
+    if (not isinstance(classes, list) or not classes
+            or not all(isinstance(c, str) and len(c) == 1 and c.isdigit() for c in classes)):
+        erreurs.append(_invalide('[bilan] classes doit être une liste de classes à un chiffre, ex. ["1", "2", "3", "4", "5"].'))
+        classes = []
+    communes = sorted(set(classes) & set(classes_gestion))
+    if communes:
+        erreurs.append(_invalide(
+            f"[bilan] classes contient {', '.join(communes)}, déjà dans [regles] classes_a_classer : "
+            "une classe est soit de gestion, soit de bilan."
+        ))
+
+    resultat = brut.get("resultat")
+    if resultat not in codes_sig:
+        erreurs.append(_invalide(
+            f"[bilan] resultat = « {resultat} » ne désigne aucun SIG du fichier "
+            "(c'est le résultat ajouté aux capitaux propres, ex. \"resultat_net\")."
+        ))
+
+    postes_bruts = brut.get("postes")
+    if not isinstance(postes_bruts, dict) or not postes_bruts:
+        erreurs.append(_invalide("[bilan] doit contenir au moins un poste ([bilan.postes.<code>])."))
+        postes_bruts = {}
+
+    postes: dict[str, PosteBilan] = {}
+    index: dict[str, RattachementBilan] = {}
+    inverses: list[tuple[str, str, str]] = []          # (racine, poste, poste inverse)
+    for code, p in postes_bruts.items():
+        masse = p.get("masse")
+        if masse not in MASSES_BILAN:
+            erreurs.append(_invalide(
+                f"Le poste de bilan « {code} » a une masse « {masse} » inconnue "
+                f"(attendu : {', '.join(MASSES_BILAN)})."
+            ))
+        racines = []
+        for entree in p.get("racines", []):
+            racine = str(entree.get("racine", ""))
+            if not _FORME_RACINE.fullmatch(racine):
+                erreurs.append(_invalide(f"Le poste de bilan « {code} » contient la racine « {racine} » : une racine ne contient que des chiffres."))
+                continue
+            if racine[:1] not in classes:
+                erreurs.append(_invalide(
+                    f"La racine {racine} du poste de bilan « {code} » n'est pas d'une classe de bilan "
+                    f"({', '.join(classes) or 'aucune'})."
+                ))
+                continue
+            deja = index[racine].poste if racine in index else index_sig.get(racine)
+            if deja is not None:
+                erreurs.append(creer_anomalie(
+                    "CONFIG_CONFLIT_RACINE",
+                    f"La racine {racine} est rattachée à « {deja} » et au poste de bilan « {code} ». "
+                    "Une racine ne peut appartenir qu'à un seul poste : supprimez l'un des deux rattachements.",
+                    compte=racine,
+                ))
+                continue
+            inverse = entree.get("si_solde_inverse")
+            if inverse is not None:
+                inverses.append((racine, code, str(inverse)))
+            index[racine] = RattachementBilan(code, None if inverse is None else str(inverse))
+            racines.append(racine)
+        postes[code] = PosteBilan(code, p.get("libelle", code), masse, tuple(racines))
+
+    # si_solde_inverse : un poste existant, de l'AUTRE côté (actif ↔ passif).
+    for racine, code, inverse in inverses:
+        cible = postes.get(inverse)
+        if cible is None:
+            erreurs.append(_invalide(
+                f"La racine {racine} (poste « {code} ») a si_solde_inverse = « {inverse} », qui n'est pas "
+                "un poste de bilan du fichier."
+            ))
+        elif postes[code].masse in MASSES_BILAN and cible.masse in MASSES_BILAN and cible.cote == postes[code].cote:
+            erreurs.append(_invalide(
+                f"La racine {racine} (poste « {code} », côté {postes[code].cote}) a si_solde_inverse = "
+                f"« {inverse} », du même côté : le poste inverse doit être de l'autre côté du bilan."
+            ))
+    return tuple(classes), resultat, postes, index

@@ -46,6 +46,8 @@ CATALOGUE: dict[str, tuple[Gravite, str]] = {
     "CONFIG_CONFLIT_RACINE":  (Gravite.BLOQUANTE, "Une même racine est rattachée à deux rubriques."),
     "COMPTE_NON_CLASSE":      (Gravite.BLOQUANTE, "Compte de classe 6 ou 7 à solde non nul rattaché à aucune rubrique."),
     "COMPTE_NON_CLASSE_SOLDE_NUL": (Gravite.INFORMATION, "Compte de classe 6 ou 7 à solde exactement nul rattaché à aucune rubrique."),
+    "COMPTE_BILAN_NON_CLASSE": (Gravite.BLOQUANTE, "Compte de bilan (classes 1 à 5) à solde non nul rattaché à aucun poste du bilan fonctionnel."),
+    "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL": (Gravite.INFORMATION, "Compte de bilan (classes 1 à 5) à solde exactement nul rattaché à aucun poste."),
     "COMPTE_A_VENTILER":      (Gravite.BLOQUANTE, "Compte global (603, 608, 609, 6098, 709…) à ventiler par sous-compte."),
     "SOLDE_ANORMAL":          (Gravite.AVERTISSEMENT, "Solde de sens inverse au sens normal du compte."),
     # --- Contrôles croisés ---

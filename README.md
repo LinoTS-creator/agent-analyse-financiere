@@ -145,7 +145,11 @@ Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
 7. **`controler_soldes_anormaux(balance, configuration)`** — `SOLDE_ANORMAL`
    (avertissement) : compte de classe 6 créditeur ou de classe 7 débiteur, sauf
    les 8 exceptions de la configuration (603, 609, 619, 629, 6989, 699, 709, 713).
-8. **`controles_croises(...)`** — deux calculs indépendants doivent concorder :
+8. **`classer_comptes_bilan(balance, configuration)`** (étape 3, lot A) —
+   rattache chaque compte des classes 1 à 5 à un poste du bilan fonctionnel ;
+   `COMPTE_BILAN_NON_CLASSE` (bloquante) ou `COMPTE_BILAN_NON_CLASSE_SOLDE_NUL`
+   (information) pour un compte sans racine. Voir « Bilan fonctionnel ».
+9. **`controles_croises(...)`** — deux calculs indépendants doivent concorder :
 
    | Contrôle | attendu | obtenu |
    |---|---|---|
@@ -263,9 +267,83 @@ anomalies         [ { identifiant, code, gravite, compte, attendu, obtenu, ecart
 Toutes les règles comptables sont dans ce fichier, jamais dans le code :
 rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
-SIG « résultat net ». Référentiel : `PCG_historique` (avec 79 et 675/775).
-Version actuelle : `0.5-valide-structure` (passera à `1.0` après des tests
-verts sur un exercice corrigé).
+SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
+de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
+79 et 675/775). Version actuelle : `0.6-valide-structure` (passera à `1.0`
+après des tests verts sur un exercice corrigé). La section `[bilan]` est
+facultative : sans elle, les comptes de bilan ne sont pas classés.
+
+## Bilan fonctionnel, ratios et diagnostic (étape 3)
+
+Plan validé, réalisé par lots. **Lot A fait** : rattachement et classement des
+comptes de bilan. Lots B (calcul du bilan et contrôle croisé de la trésorerie),
+C (ratios), D (diagnostic) et E (JSON 1.2) restent à faire.
+
+### Rattachement des comptes de bilan (lot A) — `bilan.py`, section `[bilan]`
+
+- Même principe que les SIG : des **racines**, et **la plus longue l'emporte**
+  (`409` l'emporte sur `40`, `44562` sur `4456`, `1688` sur `16`). Une racine
+  dans deux postes, ou à la fois dans un poste et une rubrique :
+  `CONFIG_CONFLIT_RACINE`.
+- Chaque poste appartient à une **masse** (liste fermée de 8). Le côté de la
+  masse fixe le sens du montant :
+  - côté actif (emplois stables, actif circulant d'exploitation et hors
+    exploitation, trésorerie active) : débit − crédit ;
+  - côté passif (ressources stables, passif circulant d'exploitation et hors
+    exploitation, trésorerie passive) : crédit − débit.
+- **Valeurs brutes à l'actif** : amortissements et dépréciations (28, 29, 39,
+  49, 59) sont des ressources stables.
+- **`si_solde_inverse`** : poste de l'autre côté où va un compte dont le solde
+  est de sens inverse. Appliqué **compte par compte**, jamais au total d'une
+  racine : la banque 5121 débitrice va en disponibilités, la banque 5122
+  créditrice en concours bancaires. Même règle pour un fournisseur débiteur, un
+  client créditeur, ou la TVA à régulariser 4458 (44586 débiteur à l'actif,
+  44587 créditeur au passif).
+- Sans `si_solde_inverse`, un solde de sens inverse **diminue** le poste : c'est
+  voulu pour 109 (capital non appelé), 119, 129, 139 et 169 (primes de
+  remboursement des obligations).
+- **Comptes volontairement non rattachés** : 18 (liaison), 471 à 475
+  (attente), 488 (répartition périodique), 58 (virements internes). Après
+  inventaire, ils doivent être soldés : un solde non nul donne
+  `COMPTE_BILAN_NON_CLASSE` (bloquante, action COMPLETER, sans correction par
+  un agent). Comme toute anomalie bloquante, elle rend les SIG et la CAF nuls.
+- Les classes 8 et 9 ne sont pas classées.
+
+Choix de rattachement à connaître :
+- **455 (comptes courants d'associés)** : passif circulant hors exploitation.
+  Des comptes courants **bloqués** iraient en ressources stables, mais la
+  balance ne permet pas de le savoir.
+- **44562** (TVA sur immobilisations) : actif circulant **hors** exploitation ;
+  **448** : passif circulant d'exploitation ; **4686** : passif hors
+  exploitation ; **4687** : actif hors exploitation.
+- **Comptes 12x** avec un solde : capitaux propres. C'est le résultat d'un
+  exercice précédent en instance d'affectation ; le résultat de l'exercice,
+  lui, sera ajouté depuis les SIG (`[bilan] resultat`).
+
+### Décisions validées pour les lots suivants
+
+- **Taux de marge commerciale** = marge commerciale ÷ ventes de marchandises :
+  c'est, au sens commercial, un **« taux de marque »** (le « taux de marge »
+  commercial divise par le coût d'achat).
+- **Autonomie financière** = CP ÷ (CP + DF). Le seuil de 50 % équivaut à
+  DF ≤ CP.
+- **Rotation des stocks** : stock moyen = (SI + SF) ÷ 2, avec SI reconstitué à
+  partir du compte de variation de stock. Sans compte de variation de stock,
+  SI = SF.
+- **Dettes financières** (capacité de remboursement, autonomie) : emprunts
+  seuls (16 hors 1688, et 17). L'**endettement net de la trésorerie** est une
+  autre convention possible.
+- **Diagnostic** :
+  - un FR négatif n'est un point d'attention que si **FR < 0 et BFR > 0** (un
+    FR négatif est normal avec un BFR négatif, comme dans la grande
+    distribution). Le constat cite les deux. La trésorerie nette négative reste
+    la règle structurelle forte ;
+  - les délais au-delà de 60 jours sont de solidité **moyenne** : l'article
+    L441-10 du Code de commerce plafonne le délai convenu par facture, alors que
+    notre délai est une moyenne approchée (TVA à 20 %, 360 jours, solde de
+    clôture). Le constat ne parle jamais d'illégalité ;
+  - c'est l'**opérateur** (`<`, `<=`, `>`, `>=`) qui décide si l'égalité avec le
+    seuil déclenche la règle.
 
 ## Boucle de correction (étape 2) — `controle_financier.correction`
 
@@ -632,8 +710,8 @@ autant qu'un vrai agent, et pas plus :
 
 ## Limites connues
 
-- Les **comptes de bilan** (classes 1 à 5) ne sont pas contrôlés (sens normal,
-  cohérence) : seuls les classes 6 et 7 et les comptes 12x le sont.
+- Les **comptes de bilan** (classes 1 à 5) sont rattachés au bilan fonctionnel
+  (étape 3, lot A), mais leur **sens normal** n'est pas contrôlé.
 - Pas de comptes consolidés ni de normes IFRS ; pas encore de « SIG retraités »
   (ex. reclassement du 621).
 - Pas encore de configuration **ANC 2022-06** (exercices ouverts depuis le

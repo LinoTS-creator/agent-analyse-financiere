@@ -28,6 +28,7 @@ from pathlib import Path
 from controle_financier import __version__
 from controle_financier.actions import action_suggeree
 from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, identifiants_stables, statut_global
+from controle_financier.bilan import classer_comptes_bilan
 from controle_financier.balance import controler_equilibre, lire_balance
 from controle_financier.caf import calculer_caf
 from controle_financier.cloture import controler_cloture
@@ -167,6 +168,7 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
             anomalies.extend(res_sig.anomalies)
             res_caf = calculer_caf(balance, config)
             anomalies.extend(controler_soldes_anormaux(balance, config))
+            anomalies.extend(classer_comptes_bilan(balance, config).anomalies)   # comptes de bilan non rattachés
 
             res_controles = controles_croises(balance, config, res_sig, res_caf, tuple(anomalies))
             anomalies.extend(res_controles.anomalies)

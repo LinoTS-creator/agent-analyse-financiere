@@ -17,6 +17,7 @@ from controle_financier.anomalies import (
 # avertissement, LIGNE_A_ZERO en information, COMPTE_RESULTAT_BILAN devient SOLDE_COMPTE_12.
 # Ajouts demandés ensuite : EN_TETE_AMBIGU, AUCUN_FLUX_GESTION (bloquants), LIGNE_INCOMPLETE (avertissement).
 CODES_BLOQUANTS_VALIDES = {
+    "COMPTE_BILAN_NON_CLASSE",          # étape 3, lot A
     "FICHIER_ILLISIBLE",
     "FICHIER_VIDE",
     "COLONNE_MANQUANTE",
@@ -41,7 +42,8 @@ CODES_AVERTISSEMENT_VALIDES = {
     "SOLDE_ANORMAL",
     "SOLDE_COMPTE_12",
 }
-CODES_INFORMATION_VALIDES = {"LIGNE_A_ZERO", "COMPTE_NON_CLASSE_SOLDE_NUL"}
+CODES_INFORMATION_VALIDES = {"LIGNE_A_ZERO", "COMPTE_NON_CLASSE_SOLDE_NUL",
+                             "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL"}          # étape 3, lot A
 
 
 # --------------------------------------------------------------------------
