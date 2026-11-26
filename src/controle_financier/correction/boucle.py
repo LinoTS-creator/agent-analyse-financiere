@@ -3,7 +3,7 @@
 Pour chaque essai (au plus max_essais, 3 par défaut) :
   1. analyste → plan ; correcteur → proposition (schéma strict) ;
   2. réponse « refusal » → ESCALADE directe ; « max_tokens » ou JSON invalide →
-     essai échoué (motif journalisé) ; réponse hors schéma (agent manuel) → essai
+     essai échoué (motif journalisé) ; réponse hors schéma (toute origine) → essai
      échoué ; agent sans réponse (agent manuel) → ESCALADE ; plafond de tokens dépassé → ESCALADE ;
      proposition sans opération mais avec questions → ESCALADE (un humain répond) ;
   3. garde-fous G1 à G9 (lot 2) sur une COPIE de la balance courante ;
@@ -29,7 +29,6 @@ from pathlib import Path
 
 from controle_financier.balance import lire_balance
 from controle_financier.correction.agents import (
-    ORIGINES_SANS_GARANTIE_DE_FORME,
     Agent,
     AgentEnregistre,
     AgentIndisponible,
@@ -102,6 +101,14 @@ def contenu(reponse: ReponseAgent, role: str) -> dict | None:
     return None if valeur is None else normaliser_enums(valeur, SCHEMAS_PAR_ROLE[role])
 
 
+def erreurs_de_forme(reponse: ReponseAgent, role: str) -> list[str]:
+    """Validation stricte, juste après normaliser_enums, pour TOUTES les origines : on ne fait
+    confiance à aucune réponse. La documentation (sortie structurée, « Invalid outputs »)
+    prévoit qu'une réponse peut ne pas respecter le schéma (refus, max_tokens)."""
+    valeur = contenu(reponse, role)
+    return ["reponse : pas un objet JSON valide"] if valeur is None else valider_strictement(valeur, SCHEMAS_PAR_ROLE[role])
+
+
 def comparer(controle_avant: dict, controle_apres: dict) -> list[Motif]:
     """Règle de progrès : aucune NOUVELLE bloquante, et au moins une bloquante résolue."""
     avant, apres = set(_bloquantes(controle_avant)), set(_bloquantes(controle_apres))
@@ -151,10 +158,7 @@ class _Execution:
         valeur = contenu(reponse, role)
         if valeur is None:
             return Motif("AGENT", "REPONSE_NON_JSON", f"Réponse du rôle {role} : pas un objet JSON valide, essai échoué.")
-        # L'API garantit la forme (sortie structurée) ; l'agent manuel, non : validation stricte,
-        # APRÈS la normalisation des enum.
-        erreurs = (valider_strictement(valeur, SCHEMAS_PAR_ROLE[role])
-                   if reponse.origine in ORIGINES_SANS_GARANTIE_DE_FORME else [])
+        erreurs = erreurs_de_forme(reponse, role)       # toutes origines, après normaliser_enums
         if erreurs:
             return Motif("AGENT", "REPONSE_HORS_SCHEMA",
                          f"Réponse du rôle {role} non conforme au schéma attendu, essai échoué : " + " ; ".join(erreurs[:10]))

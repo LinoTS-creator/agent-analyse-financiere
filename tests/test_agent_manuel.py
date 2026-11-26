@@ -390,9 +390,9 @@ def test_meme_regle_pour_l_agent_api_factice(tmp_path, ecrit, accepte):
     # Chemin « API » (agent factice, forme garantie) : même normalisation, même décision.
     r = scenario(tmp_path, AgentFactice(correcteur=[_avec_type(ecrit), VALIDE]))
     assert r.statut == "succes" and r.essais_utilises == (1 if accepte else 2)
-    if not accepte:     # forme garantie : pas de validation stricte, c'est G6 (lire_proposition) qui refuse
-        assert motifs_garde_fou(r)[0] == ["SCHEMA_INVALIDE", "GARDE_FOUS_NON_EVALUES"]
-        assert "inconnue" in evenements(r, "garde_fou")[0]["donnees"]["motifs"][0]["message"]
+    if not accepte:     # même validation stricte que pour l'agent manuel, au même endroit
+        assert motifs_garde_fou(r)[0] == ["REPONSE_HORS_SCHEMA"]
+        assert "aucune des formes autorisées" in evenements(r, "garde_fou")[0]["donnees"]["motifs"][0]["message"]
 
 
 def test_normaliser_enums_forme_canonique_et_valeur_inconnue_conservee():

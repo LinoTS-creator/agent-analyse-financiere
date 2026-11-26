@@ -591,9 +591,15 @@ Pour chaque appel, l'agent manuel procède en trois temps :
      « ventiler ». Une valeur inconnue comme « Supprimer », quelle que soit sa
      casse, reste inconnue.
    - **Validation stricte du schéma**, faite **après** cette normalisation :
-     types, `enum`, `minItems`, champs obligatoires, aucun champ en plus. L'API
-     garantit la forme de ses réponses, mais pas un humain. Cette validation
-     s'applique donc aux réponses d'origine « agent manuel ».
+     types, `enum`, `minItems`, champs obligatoires, aucun champ en plus.
+     Elle s'applique à **toutes les origines** (API, manuel, factice, rejeu), au
+     même endroit (`boucle.erreurs_de_forme`) : on ne fait confiance à aucune
+     réponse. La documentation de la sortie structurée (« Invalid outputs »)
+     prévoit en effet qu'une réponse puisse ne pas respecter le schéma, en cas
+     de refus ou de `max_tokens`. Une faute de forme est donc arrêtée avant
+     les garde-fous. Le motif `SCHEMA_INVALIDE` du garde-fou G6 reste une
+     défense en profondeur, quand `evaluer_proposition` est appelée
+     directement.
    - Une réponse **hors schéma** fait échouer l'essai (motif
      `REPONSE_HORS_SCHEMA`), et la boucle continue.
    - La réponse passe ensuite par les garde-fous, l'agent de cohérence et le

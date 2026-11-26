@@ -19,7 +19,7 @@ MODELE_FACTICE = "agent-factice"
 TOKENS_ENTREE, TOKENS_SORTIE = 100, 50
 
 DEFAUTS = {
-    "analyste": {"hypotheses": []},
+    "analyste": {"hypotheses": [], "questions": []},
     "coherence": {"avis": "conforme", "motif": "Opérations cohérentes avec les preuves citées."},
     "rapporteur": {"synthese": "Correction automatique impossible : voir le dossier d'escalade."},
 }

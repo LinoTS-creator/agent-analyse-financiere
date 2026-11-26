@@ -9,9 +9,9 @@ Pour chaque appel, derrière l'interface Agent existante :
      ou vide est « pas encore répondu » ; un fichier non vide est lu quand son contenu
      ne change plus entre deux vérifications (fichier en cours d'écriture) ;
   3. la réponse est démasquée puis rendue à la boucle, qui la traite EXACTEMENT comme
-     une réponse de l'API : normalisation des enum (même fonction, même endroit), puis,
-     parce que l'origine est « agent manuel », validation stricte du schéma (l'API
-     garantit la forme, un humain non), garde-fous, cohérence et journal.
+     une réponse de l'API : normalisation des enum puis validation stricte du schéma
+     (mêmes fonctions, même endroit, pour toutes les origines), garde-fous, cohérence
+     et journal.
 
 Journal : chaque réponse porte l'origine « agent manuel » et, dans « details », le nom
 et l'empreinte SHA-256 du fichier de requête et du fichier de réponse tels qu'ils ont

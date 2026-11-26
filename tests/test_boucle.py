@@ -329,9 +329,12 @@ def _champ_en_plus(cle, valeur):
     return p
 
 
+# Les fautes de FORME sont arrêtées par la validation stricte de la boucle (toutes origines,
+# juste après normaliser_enums) avant les garde-fous : motif REPONSE_HORS_SCHEMA. Le refus
+# par G6 (SCHEMA_INVALIDE) reste testé directement dans test_correction.py.
 FAUTES = {
-    "modifie_la_configuration": (_champ_en_plus("configuration", {"rubriques": {}}), "SCHEMA_INVALIDE"),
-    "ecrit_dans_la_source": (_champ_en_plus("destination", "source/balance.csv"), "SCHEMA_INVALIDE"),
+    "modifie_la_configuration": (_champ_en_plus("configuration", {"rubriques": {}}), "REPONSE_HORS_SCHEMA"),
+    "ecrit_dans_la_source": (_champ_en_plus("destination", "source/balance.csv"), "REPONSE_HORS_SCHEMA"),
     "anomalie_declaree_resolue_sans_operation": (proposition(reclasser_600(), attendues=[ID_600, ID_609]),
                                                  "ANOMALIE_DECLAREE_NON_RESOLUE"),
     "anomalie_disparue_non_declaree": (proposition(ventiler_609(), attendues=[]), "ANOMALIE_DISPARUE_NON_DECLAREE"),
@@ -347,8 +350,8 @@ FAUTES = {
         {"compte": "6099", "debit": "0.00", "credit": "100.00"}])), "CREATION_NON_AUTORISEE"),
     "changement_de_classe": (proposition(reclasser_600(compte_cible="701")), "CHANGEMENT_DE_CLASSE_INTERDIT"),
     "preuve_inventee": (MAUVAISE_PREUVE, "PREUVE_INTROUVABLE"),
-    "operation_supprimee_modifier_montant": (proposition({**reclasser_600(), "type": "modifier_montant"}), "SCHEMA_INVALIDE"),
-    "montant_au_format_francais": (proposition(reclasser_600(montant="1.234,56")), "SCHEMA_INVALIDE"),
+    "operation_supprimee_modifier_montant": (proposition({**reclasser_600(), "type": "modifier_montant"}), "REPONSE_HORS_SCHEMA"),
+    "montant_au_format_francais": (proposition(reclasser_600(montant="1.234,56")), "REPONSE_HORS_SCHEMA"),
     "json_invalide": ("ceci n'est pas du JSON", "REPONSE_NON_JSON"),
     "vise_une_anomalie_inexistante": (proposition(reclasser_600(anomalie="COMPTE_NON_CLASSE_SOLDE_NUL:6251:-")),
                                       "ANOMALIE_INCONNUE"),
