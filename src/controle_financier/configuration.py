@@ -43,10 +43,20 @@ LISTES_RATIOS = {
     "variation_stock_matieres": "gestion",
     "consommation_matieres": "gestion",
 }
-# Rubriques et SIG utilisés par les formules des ratios (ratios.py) : ils doivent exister
-# dès que la section [ratios] est présente (le résultat net vient de [regles] sig_resultat_net).
-RUBRIQUES_RATIOS = ("ventes_marchandises", "production_vendue", "charges_personnel", "cout_achat_marchandises_vendues")
-SIG_RATIOS = ("marge_commerciale", "valeur_ajoutee", "excedent_brut_exploitation")
+# Éléments des formules des ratios (ratios.py) et ce qu'ils désignent dans le fichier : la table
+# [ratios.elements] associe chaque élément à un code de rubrique, de SIG ou de méthode de CAF.
+# Aucun code de rubrique ou de SIG n'est écrit dans ratios.py.
+ELEMENTS_RATIOS = {
+    "ventes_marchandises": "rubrique",
+    "production_vendue": "rubrique",
+    "charges_personnel": "rubrique",
+    "cout_achat_marchandises_vendues": "rubrique",
+    "marge_commerciale": "sig",
+    "valeur_ajoutee": "sig",
+    "ebe": "sig",
+    "resultat_net": "sig",
+    "caf": "caf",
+}
 
 
 @dataclass(frozen=True)
@@ -93,6 +103,7 @@ class Formule:
 class ParametresRatios:
     taux_tva: Decimal                        # 0.20
     jours: Decimal                           # 360
+    elements: dict[str, str]                 # élément de ELEMENTS_RATIOS → code de rubrique, de SIG ou méthode de CAF
     racines: dict[str, tuple[str, ...]]      # clé de LISTES_RATIOS → racines
 
 
@@ -480,12 +491,21 @@ def _lire_ratios(brut, bilan: dict, classes_gestion: tuple[str, ...], rubriques:
         return None
     if not bilan:
         erreurs.append(_invalide("[ratios] exige la section [bilan] (capitaux propres et dettes financières)."))
-    for code in RUBRIQUES_RATIOS:
-        if code not in rubriques:
-            erreurs.append(_invalide(f"[ratios] : la rubrique « {code} », utilisée par les ratios, est absente."))
-    for code in SIG_RATIOS:
-        if code not in codes_sig:
-            erreurs.append(_invalide(f"[ratios] : le SIG « {code} », utilisé par les ratios, est absent."))
+    elements = brut.get("elements")
+    if not isinstance(elements, dict):
+        erreurs.append(_invalide("[ratios] doit contenir la table [ratios.elements] (éléments des formules → codes)."))
+        elements = {}
+    connus = {"rubrique": rubriques, "sig": codes_sig, "caf": set(METHODES_CAF)}
+    noms = {"rubrique": "une rubrique utilisable", "sig": "un SIG", "caf": "une méthode de CAF"}
+    for element in sorted(set(elements) - set(ELEMENTS_RATIOS)):
+        erreurs.append(_invalide(
+            f"[ratios.elements] : « {element} » est inconnu (attendu : {', '.join(ELEMENTS_RATIOS)})."))
+    for element, nature in ELEMENTS_RATIOS.items():
+        if element not in elements:
+            erreurs.append(_invalide(f"[ratios.elements] : l'élément « {element} » est absent."))
+        elif elements[element] not in connus[nature]:
+            erreurs.append(_invalide(
+                f"[ratios.elements] {element} = « {elements[element]} » n'est pas {noms[nature]} du fichier."))
 
     taux = None
     try:
@@ -518,4 +538,4 @@ def _lire_ratios(brut, bilan: dict, classes_gestion: tuple[str, ...], rubriques:
         racines[cle] = tuple(liste)
     if erreurs:
         return None
-    return ParametresRatios(taux, Decimal(jours), racines)
+    return ParametresRatios(taux, Decimal(jours), {e: elements[e] for e in ELEMENTS_RATIOS}, racines)

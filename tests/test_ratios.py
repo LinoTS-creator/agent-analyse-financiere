@@ -4,6 +4,7 @@ Valeurs attendues calculées à la main en commentaire (arrondi à 2 décimales,
 """
 
 from decimal import Decimal, localcontext
+from pathlib import Path
 
 import pytest
 
@@ -195,10 +196,20 @@ def test_balance_partielle_tout_a_null():
     assert tout_a_null(ratios_de(BALANCE_BILAN, lignes_exclues=1), "bilan_non_calcule")
 
 
-def test_sans_section_ratios_tout_a_null(tmp_path):
+def test_sans_section_ratios_tout_a_null_et_signale(tmp_path):
+    # Modifié à la validation du lot C : l'absence de [ratios] est signalée par RATIOS_NON_CONFIGURES.
     config = charger_texte(tmp_path, MINIMAL + BILAN_MINIMAL).configuration
     assert config.ratios is None
-    assert tout_a_null(ratios_de(BALANCE_BILAN, config=config), "ratios_non_configures")
+    r = ratios_de(BALANCE_BILAN, config=config)
+    assert (r.calcule, r.raison, r.ratios) == (False, "ratios_non_configures", None)
+    assert [(a.code, a.gravite.value) for a in r.anomalies] == [("RATIOS_NON_CONFIGURES", "information")]
+    assert action_suggeree(r.anomalies[0], config)["type"] == "AUCUNE"
+
+
+def test_fichier_plan_sig_contient_la_section_ratios():
+    import tomllib
+    donnees = tomllib.loads(TEXTE_REEL)
+    assert "ratios" in donnees and donnees["ratios"]["elements"]
 
 
 # ==========================================================================
@@ -255,4 +266,80 @@ def test_section_ratios_sans_bilan_refusee(tmp_path):
     messages = [a.message for a in r.anomalies]
     assert r.configuration is None
     assert any("exige la section [bilan]" in m for m in messages)
-    assert any("rubrique « ventes_marchandises »" in m for m in messages)
+    # Modifié à la validation du lot C : les codes passent par [ratios.elements].
+    assert any("ventes_marchandises = « ventes_marchandises » n'est pas une rubrique utilisable" in m for m in messages)
+
+
+# ==========================================================================
+# Validation du lot C : arrondi, correspondance des éléments, délais compte par compte
+# ==========================================================================
+
+
+def test_arrondi_d_une_demie_au_troisieme_chiffre_vers_le_haut():
+    # 758 + 75 931,25 (produits divers : 76 131,25) ; banque 28 300 + 75 931,25 = 104 231,25.
+    # Résultat net = 12 300 + 75 931,25 = 88 231,25 ; 88 231,25 ÷ 125 000 × 100 = 70,585 exactement.
+    lignes = remplacer(remplacer(BALANCE_BILAN, "758", ("758", "Produits divers", "0", "76131.25")),
+                       "5121", ("5121", "Banque A", "104231.25", "0"))
+    x = ratios_de(lignes).ratios["rentabilite_nette"]
+    assert x.valeur == D("70.585")
+    assert x.valeur_arrondie == D("70.59")                       # ROUND_HALF_UP, pas 70,58 (arrondi bancaire)
+
+
+def test_arrondi_d_une_demie_negative_vers_l_exterieur():
+    # 651 + 100 531,25 (redevances : 100 931,25) ; banque 28 300 − 100 531,25 = −72 231,25 (créditrice).
+    # Résultat net = 12 300 − 100 531,25 = −88 231,25 ; ÷ 125 000 × 100 = −70,585 exactement → −70,59.
+    lignes = remplacer(remplacer(BALANCE_BILAN, "651", ("651", "Redevances", "100931.25", "0")),
+                       "5121", ("5121", "Banque A", "0", "72231.25"))
+    x = ratios_de(lignes).ratios["rentabilite_nette"]
+    assert (x.valeur, x.valeur_arrondie) == (D("-70.585"), D("-70.59"))
+
+
+def test_fournisseur_debiteur_ne_change_pas_le_delai_fournisseurs():
+    # 401DUPONT débiteur 250 (avance versée) ; banque 28 300 − 250 = 28 050.
+    # Fournisseurs créditeurs seulement : 12 000 (inchangé) → 12 000 ÷ 78 600 × 360 = 54,96 j.
+    lignes = remplacer(BALANCE_BILAN, "5121", ("5121", "Banque A", "28050", "0")) + [
+        ("401DUPONT", "Fournisseur DUPONT (avance)", "250", "0")]
+    x = ratios_de(lignes).ratios["delai_fournisseurs"]
+    assert (x.numerateur, x.valeur_arrondie) == (D("12000"), D("54.96"))
+
+
+def test_client_crediteur_ne_change_pas_le_delai_clients():
+    # 411MARTIN créditeur 300 (client qui a trop payé) ; banque 28 300 + 300 = 28 600.
+    # Clients débiteurs seulement : 18 000 (inchangé) → 43,20 j.
+    lignes = remplacer(BALANCE_BILAN, "5121", ("5121", "Banque A", "28600", "0")) + [
+        ("411MARTIN", "Client MARTIN (trop-perçu)", "0", "300")]
+    x = ratios_de(lignes).ratios["delai_clients"]
+    assert (x.numerateur, x.valeur_arrondie) == (D("18000"), D("43.20"))
+
+
+def test_aucun_code_de_rubrique_ou_de_sig_dans_ratios_py():
+    import controle_financier.ratios as module
+    source = Path(module.__file__).read_text(encoding="utf-8")
+    for code in ("excedent_brut_exploitation", "soustractive", "sig_resultat_net"):
+        assert code not in source, code
+
+
+def test_sig_renomme_dans_tout_le_fichier_memes_ratios(tmp_path):
+    # Si l'on renomme l'EBE partout dans le TOML (formules, CAF, [ratios.elements]), rien ne change.
+    texte = TEXTE_REEL.replace("excedent_brut_exploitation", "ebe_renomme")
+    config = charger_texte(tmp_path, texte).configuration
+    assert config is not None and config.ratios.elements["ebe"] == "ebe_renomme"
+    assert arrondis(ratios_de(BALANCE_BILAN, config=config)) == ATTENDUS_EXEMPLE
+
+
+@pytest.mark.parametrize("avant, apres, extrait", [
+    ('ebe = "excedent_brut_exploitation"', 'ebe = "ebe"', "ebe = « ebe » n'est pas un SIG"),
+    ('ebe = "excedent_brut_exploitation"', 'ebe = "charges_personnel"', "n'est pas un SIG"),
+    ('charges_personnel = "charges_personnel"', 'charges_personnel = "valeur_ajoutee"', "n'est pas une rubrique utilisable"),
+    ('charges_personnel = "charges_personnel"', 'charges_personnel = "a_ventiler"', "n'est pas une rubrique utilisable"),
+    ('caf = "soustractive"', 'caf = "directe"', "n'est pas une méthode de CAF"),
+    ('caf = "soustractive"', 'caf = "soustractive"\nmarge_brute = "marge_commerciale"', "« marge_brute » est inconnu"),
+    ('production_vendue = "production_vendue"', '', "l'élément « production_vendue » est absent"),
+])
+def test_table_des_elements_invalide_refusee(tmp_path, avant, apres, extrait):
+    debut = TEXTE_REEL.index("[ratios.elements]")
+    assert TEXTE_REEL[debut:].count(avant) == 1
+    texte = TEXTE_REEL[:debut] + TEXTE_REEL[debut:].replace(avant, apres)
+    r = charger_texte(tmp_path, texte)
+    assert r.configuration is None
+    assert any(extrait in a.message for a in r.anomalies), [a.message for a in r.anomalies]

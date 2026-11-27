@@ -269,7 +269,7 @@ rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
 SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
 de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
-79 et 675/775). Version actuelle : `0.8-valide-structure` (0.7 : section `[bilan]` ; 0.8 : postes des ratios dans `[bilan]` et section `[ratios]`) (passera à `1.0`
+79 et 675/775). Version actuelle : `0.9-valide-structure` (0.7 : section `[bilan]` ; 0.8 : postes des ratios dans `[bilan]` et section `[ratios]` ; 0.9 : table `[ratios.elements]`) (passera à `1.0`
 après des tests verts sur un exercice corrigé). La section `[bilan]` est
 facultative : sans elle, les comptes de bilan ne sont pas classés.
 
@@ -371,8 +371,14 @@ l'entreprise.
 
 ### Ratios (lot C) — `ratios.calculer_ratios`, section `[ratios]`
 
-Les formules sont en Python ; les listes de comptes, le taux de TVA et le
-nombre de jours sont dans `config/plan_sig.toml`.
+Les formules sont en Python ; les listes de comptes, le taux de TVA, le
+nombre de jours et la table `[ratios.elements]` sont dans `config/plan_sig.toml`.
+Cette table associe chaque élément des formules (`ventes_marchandises`,
+`production_vendue`, `charges_personnel`, `cout_achat_marchandises_vendues`,
+`marge_commerciale`, `valeur_ajoutee`, `ebe`, `resultat_net`, `caf`) à un code
+de rubrique, de SIG ou de méthode de CAF du fichier, vérifié par le chargeur :
+**aucun code de rubrique ou de SIG n'est écrit dans le code**, comme pour
+`sig_resultat_net` et `poste_capitaux_propres`.
 
 - **CA** = ventes de marchandises + production vendue (rubriques des SIG).
 - **CP** (capitaux propres pour les ratios) = poste `[bilan]
@@ -382,8 +388,8 @@ nombre de jours sont dans `config/plan_sig.toml`.
   emprunts seuls (16 hors 1688, moins 169, plus 17). L'**endettement net de la
   trésorerie** (DF − trésorerie active) est une autre convention possible ; elle
   n'est pas retenue ici.
-- **CAF** = CAF soustractive (égale à l'additive quand le contrôle croisé est
-  conforme).
+- **CAF** = méthode désignée par `[ratios.elements] caf` (la soustractive,
+  égale à l'additive quand le contrôle croisé est conforme).
 
 | Code | Formule | Unité |
 |---|---|---|
@@ -395,8 +401,8 @@ nombre de jours sont dans `config/plan_sig.toml`.
 | `caf_sur_ca` | CAF ÷ CA × 100 | % |
 | `autonomie_financiere` | CP ÷ (CP + DF) × 100 | % |
 | `capacite_remboursement` | DF ÷ CAF | années |
-| `delai_clients` | (411 + 413 + 416 + 418) ÷ (CA × (1 + TVA)) × 360 | jours |
-| `delai_fournisseurs` | (401 + 403 + 408) ÷ (achats HT × (1 + TVA)) × 360 | jours |
+| `delai_clients` | (411 + 413 + 416 + 418 **débiteurs**) ÷ (CA × (1 + TVA)) × 360 | jours |
+| `delai_fournisseurs` | (401 + 403 + 408 **créditeurs**) ÷ (achats HT × (1 + TVA)) × 360 | jours |
 | `rotation_stocks_marchandises` | stock moyen ÷ coût d'achat des marchandises vendues × 360 | jours |
 | `rotation_stocks_matieres` | stock moyen ÷ (601 + 602 + 6031 + 6032 + 6091 + 6092) × 360 | jours |
 
@@ -409,6 +415,10 @@ Conventions :
   approximations (taux réduits, exportations, assurances non soumises à la
   TVA). Les effets escomptés non échus n'apparaissent pas dans une balance.
   Les créances clients sont prises **brutes** (491 non déduit).
+- **Délais, compte par compte** : les comptes clients et fournisseurs sont pris
+  dans le classement du bilan, un par un. Un 401 débiteur est une **avance
+  versée**, pas une dette en moins : il n'entre pas dans le délai fournisseurs.
+  De même, un client créditeur n'entre pas dans le délai clients.
 - **Achats HT** = 601, 602, 604 à 609 (rabais 609 inclus, variation de stocks
   603 exclue) + 61 + 62.
 - **Stock moyen** = (SI + SF) ÷ 2 ; SF = solde du compte de stock (37 ; 31 et 32
@@ -418,10 +428,12 @@ Conventions :
   action AUCUNE, `champ` = code du ratio). Un numérateur négatif reste permis :
   un EBE négatif donne un taux d'EBE négatif.
 - **Arrondi** : calcul en précision complète (28 chiffres significatifs, quel
-  que soit le contexte Decimal ambiant) ; arrondi à 2 décimales, au plus proche,
-  seulement en sortie.
+  que soit le contexte Decimal ambiant) ; arrondi à 2 décimales seulement en
+  sortie, au plus proche, la demie vers l'extérieur (`ROUND_HALF_UP`) :
+  70,585 → 70,59 et −70,585 → −70,59.
 - **Rien n'est calculé** (ratios `null`, avec une `raison`) si : pas de section
-  `[ratios]` (`ratios_non_configures`), une anomalie bloquante existe
+  `[ratios]` (`ratios_non_configures`, anomalie `RATIOS_NON_CONFIGURES`,
+  information), une anomalie bloquante existe
   (`anomalie_bloquante`), le bilan n'est pas calculé (`bilan_non_calcule`), ou
   les SIG ou la CAF ne le sont pas (`sig_non_calcule`).
 - Le chargeur refuse un nom de poste inexistant ou hors des ressources stables,

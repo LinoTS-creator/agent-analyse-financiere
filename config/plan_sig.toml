@@ -1,7 +1,7 @@
 # =============================================================================
 # plan_sig.toml — Rattachement des comptes aux soldes intermédiaires de gestion
 # =============================================================================
-# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3 ; version 0.8 : postes des ratios dans [bilan], section [ratios]). Version 1.0 après tests verts sur l'exercice corrigé.
+# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3 ; version 0.8 : postes des ratios dans [bilan], section [ratios] ; version 0.9 : table [ratios.elements]). Version 1.0 après tests verts sur l'exercice corrigé.
 #
 # Comment lire ce fichier
 # -----------------------
@@ -28,7 +28,7 @@
 # =============================================================================
 
 referentiel = "PCG_historique"          # PCG avant règlement ANC 2022-06 (avec 79 et 675/775). Une config "ANC_2022_06" pourra être ajoutée plus tard.
-version_configuration = "0.8-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
+version_configuration = "0.9-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
 
 [regles]
 classes_a_classer = ["6", "7"]                        # Classes dont chaque compte DOIT être rattaché à une rubrique.
@@ -748,13 +748,15 @@ racines = [
 # =============================================================================
 # RATIOS (étape 3, lot C) — listes de racines lues dans la balance
 # =============================================================================
-# Chaque liste additionne les soldes de ses comptes (débit − crédit ; crédit − débit
-# pour les fournisseurs). Une racine ne doit pas en contenir une autre de la même liste.
+# Chaque liste additionne les soldes de ses comptes (débit − crédit). Exception : pour les
+# délais, les comptes clients et fournisseurs sont pris COMPTE PAR COMPTE, dans le classement
+# du bilan : clients débiteurs seulement, fournisseurs créditeurs seulement.
+# Une racine ne doit pas en contenir une autre de la même liste.
 [ratios]
 taux_tva = "0.20"     # approximation : taux réduits, exportations et assurances non soumises à la TVA ignorés
 jours = 360
-comptes_clients = ["411", "413", "416", "418"]                 # valeurs brutes (dépréciations 491 non déduites)
-comptes_fournisseurs = ["401", "403", "408"]
+comptes_clients = ["411", "413", "416", "418"]                 # débiteurs seulement, bruts (491 non déduit)
+comptes_fournisseurs = ["401", "403", "408"]                   # créditeurs seulement (un 401 débiteur est une avance versée)
 # Achats HT : 601, 602, 604 à 609 (rabais 609 inclus, variation de stocks 603 exclue) + 61 + 62
 comptes_achats_ht = ["601", "602", "604", "605", "606", "607", "608", "609", "61", "62"]
 stock_marchandises = ["37"]                                    # stock final, brut
@@ -762,3 +764,15 @@ variation_stock_marchandises = ["6037"]                        # stock initial =
 stock_matieres = ["31", "32"]
 variation_stock_matieres = ["6031", "6032"]
 consommation_matieres = ["601", "602", "6031", "6032", "6091", "6092"]
+
+# Éléments des formules des ratios → codes de ce fichier (rubrique, SIG ou méthode de CAF).
+[ratios.elements]
+ventes_marchandises = "ventes_marchandises"                   # rubrique
+production_vendue = "production_vendue"                       # rubrique (CA = ventes de marchandises + production vendue)
+charges_personnel = "charges_personnel"                       # rubrique
+cout_achat_marchandises_vendues = "cout_achat_marchandises_vendues"   # rubrique
+marge_commerciale = "marge_commerciale"                       # SIG
+valeur_ajoutee = "valeur_ajoutee"                             # SIG
+ebe = "excedent_brut_exploitation"                            # SIG
+resultat_net = "resultat_net"                                 # SIG
+caf = "soustractive"                                          # méthode de CAF (égale à l'additive si le contrôle est conforme)

@@ -50,6 +50,7 @@ CATALOGUE: dict[str, tuple[Gravite, str]] = {
     "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL": (Gravite.INFORMATION, "Compte de bilan (classes 1 à 5) à solde exactement nul rattaché à aucun poste."),
     "BILAN_NON_CONFIGURE": (Gravite.INFORMATION, "Configuration sans section [bilan] : le bilan fonctionnel n'est pas calculé."),
     "RATIO_NON_CALCULABLE": (Gravite.INFORMATION, "Ratio dont le dénominateur est nul ou négatif : valeur null."),
+    "RATIOS_NON_CONFIGURES": (Gravite.INFORMATION, "Configuration sans section [ratios] : les ratios ne sont pas calculés."),
     "COMPTE_A_VENTILER":      (Gravite.BLOQUANTE, "Compte global (603, 608, 609, 6098, 709…) à ventiler par sous-compte."),
     "SOLDE_ANORMAL":          (Gravite.AVERTISSEMENT, "Solde de sens inverse au sens normal du compte."),
     # --- Contrôles croisés ---
