@@ -175,10 +175,16 @@ BILAN_MINIMAL = '''
 [bilan]
 classes = ["1", "5"]
 resultat = "marge"
+poste_capitaux_propres = "capitaux"
+postes_dettes_financieres = ["emprunts"]
 [bilan.postes.capitaux]
 libelle = "Capitaux"
 masse = "ressources_stables"
 racines = [{ racine = "10", commentaire = "" }]
+[bilan.postes.emprunts]
+libelle = "Emprunts"
+masse = "ressources_stables"
+racines = [{ racine = "16", commentaire = "" }]
 [bilan.postes.banque]
 libelle = "Banque"
 masse = "tresorerie_active"

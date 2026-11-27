@@ -269,17 +269,17 @@ rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
 SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
 de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
-79 et 675/775). Version actuelle : `0.7-valide-structure` (0.7 : ajout de la section `[bilan]`) (passera à `1.0`
+79 et 675/775). Version actuelle : `0.8-valide-structure` (0.7 : section `[bilan]` ; 0.8 : postes des ratios dans `[bilan]` et section `[ratios]`) (passera à `1.0`
 après des tests verts sur un exercice corrigé). La section `[bilan]` est
 facultative : sans elle, les comptes de bilan ne sont pas classés.
 
 ## Bilan fonctionnel, ratios et diagnostic (étape 3)
 
-Plan validé, réalisé par lots. **Lots A et B faits** : rattachement et
-classement des comptes de bilan, puis calcul du bilan fonctionnel et contrôle
-croisé de la trésorerie nette. Lots C (ratios), D (diagnostic) et E (JSON 1.2 :
-le bilan, `BILAN_NON_CONFIGURE` et le troisième contrôle croisé apparaîtront
-alors dans la sortie) restent à faire.
+Plan validé, réalisé par lots. **Lots A, B et C faits** : rattachement et
+classement des comptes de bilan, calcul du bilan fonctionnel et contrôle croisé
+de la trésorerie nette, ratios. Lots D (diagnostic) et E (JSON 1.2 : le bilan,
+les ratios, `BILAN_NON_CONFIGURE`, `RATIO_NON_CALCULABLE` et le troisième
+contrôle croisé apparaîtront alors dans la sortie) restent à faire.
 
 ### Rattachement des comptes de bilan (lot A) — `bilan.py`, section `[bilan]`
 
@@ -368,6 +368,68 @@ trésoreries sont égales si chaque compte de bilan est compté **une seule fois
 et si le résultat ajouté est bien produits − charges. C'est un contrôle de
 cohérence de la configuration et du code ; il ne dit rien de la santé de
 l'entreprise.
+
+### Ratios (lot C) — `ratios.calculer_ratios`, section `[ratios]`
+
+Les formules sont en Python ; les listes de comptes, le taux de TVA et le
+nombre de jours sont dans `config/plan_sig.toml`.
+
+- **CA** = ventes de marchandises + production vendue (rubriques des SIG).
+- **CP** (capitaux propres pour les ratios) = poste `[bilan]
+  poste_capitaux_propres` + résultat des SIG. Le résultat reste une ligne à part
+  dans le bilan.
+- **DF** (dettes financières) = postes `[bilan] postes_dettes_financieres` :
+  emprunts seuls (16 hors 1688, moins 169, plus 17). L'**endettement net de la
+  trésorerie** (DF − trésorerie active) est une autre convention possible ; elle
+  n'est pas retenue ici.
+- **CAF** = CAF soustractive (égale à l'additive quand le contrôle croisé est
+  conforme).
+
+| Code | Formule | Unité |
+|---|---|---|
+| `taux_marge_commerciale` | marge commerciale ÷ ventes de marchandises × 100 | % |
+| `taux_ebe` | EBE ÷ CA × 100 | % |
+| `part_personnel_va` | charges de personnel ÷ VA × 100 | % |
+| `part_ebe_va` | EBE ÷ VA × 100 | % |
+| `rentabilite_nette` | résultat net ÷ CA × 100 | % |
+| `caf_sur_ca` | CAF ÷ CA × 100 | % |
+| `autonomie_financiere` | CP ÷ (CP + DF) × 100 | % |
+| `capacite_remboursement` | DF ÷ CAF | années |
+| `delai_clients` | (411 + 413 + 416 + 418) ÷ (CA × (1 + TVA)) × 360 | jours |
+| `delai_fournisseurs` | (401 + 403 + 408) ÷ (achats HT × (1 + TVA)) × 360 | jours |
+| `rotation_stocks_marchandises` | stock moyen ÷ coût d'achat des marchandises vendues × 360 | jours |
+| `rotation_stocks_matieres` | stock moyen ÷ (601 + 602 + 6031 + 6032 + 6091 + 6092) × 360 | jours |
+
+Conventions :
+- **Taux de marque** : marge commerciale ÷ ventes, c'est au sens commercial un
+  « taux de marque » (le « taux de marge » commercial divise par le coût
+  d'achat).
+- **Autonomie financière** : le seuil de 50 % équivaut à DF ≤ CP.
+- **TVA à 20 % et 360 jours** (paramètres `taux_tva` et `jours`) : ce sont des
+  approximations (taux réduits, exportations, assurances non soumises à la
+  TVA). Les effets escomptés non échus n'apparaissent pas dans une balance.
+  Les créances clients sont prises **brutes** (491 non déduit).
+- **Achats HT** = 601, 602, 604 à 609 (rabais 609 inclus, variation de stocks
+  603 exclue) + 61 + 62.
+- **Stock moyen** = (SI + SF) ÷ 2 ; SF = solde du compte de stock (37 ; 31 et 32
+  pour les matières) ; SI = SF + solde du compte de variation (6037 ; 6031 et
+  6032). **Sans compte de variation de stock, SI = SF.**
+- **Dénominateur ≤ 0** : valeur `null` et `RATIO_NON_CALCULABLE` (information,
+  action AUCUNE, `champ` = code du ratio). Un numérateur négatif reste permis :
+  un EBE négatif donne un taux d'EBE négatif.
+- **Arrondi** : calcul en précision complète (28 chiffres significatifs, quel
+  que soit le contexte Decimal ambiant) ; arrondi à 2 décimales, au plus proche,
+  seulement en sortie.
+- **Rien n'est calculé** (ratios `null`, avec une `raison`) si : pas de section
+  `[ratios]` (`ratios_non_configures`), une anomalie bloquante existe
+  (`anomalie_bloquante`), le bilan n'est pas calculé (`bilan_non_calcule`), ou
+  les SIG ou la CAF ne le sont pas (`sig_non_calcule`).
+- Le chargeur refuse un nom de poste inexistant ou hors des ressources stables,
+  une racine comprise dans une autre de la même liste (compte compté deux
+  fois), une racine d'une mauvaise classe, et `[ratios]` sans `[bilan]`.
+
+Exemple calculé à la main (tests) : 41,43 % ; 14,16 % ; 70,59 % ; 29,75 % ;
+9,84 % ; 11,60 % ; 65,24 % ; 2,07 ans ; 43,20 j ; 54,96 j ; 87,80 j ; 93,10 j.
 
 ### Décisions validées pour les lots suivants
 

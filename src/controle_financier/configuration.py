@@ -9,6 +9,7 @@ CONFIG_CONFLIT_RACINE) et la configuration n'est pas utilisable.
 import re
 import tomllib
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from controle_financier.anomalies import Anomalie, creer_anomalie
@@ -30,6 +31,22 @@ MASSES_BILAN = {
     "tresorerie_passive": "passif",
 }
 _FORME_RACINE = re.compile(r"\d+")
+# Section [ratios] : listes de racines de comptes lues dans la balance (somme des soldes).
+# Les clés « bilan » portent sur les classes de bilan, les autres sur les classes de gestion.
+LISTES_RATIOS = {
+    "comptes_clients": "bilan",
+    "comptes_fournisseurs": "bilan",
+    "stock_marchandises": "bilan",
+    "stock_matieres": "bilan",
+    "comptes_achats_ht": "gestion",
+    "variation_stock_marchandises": "gestion",
+    "variation_stock_matieres": "gestion",
+    "consommation_matieres": "gestion",
+}
+# Rubriques et SIG utilisés par les formules des ratios (ratios.py) : ils doivent exister
+# dès que la section [ratios] est présente (le résultat net vient de [regles] sig_resultat_net).
+RUBRIQUES_RATIOS = ("ventes_marchandises", "production_vendue", "charges_personnel", "cout_achat_marchandises_vendues")
+SIG_RATIOS = ("marge_commerciale", "valeur_ajoutee", "excedent_brut_exploitation")
 
 
 @dataclass(frozen=True)
@@ -73,6 +90,13 @@ class Formule:
 
 
 @dataclass(frozen=True)
+class ParametresRatios:
+    taux_tva: Decimal                        # 0.20
+    jours: Decimal                           # 360
+    racines: dict[str, tuple[str, ...]]      # clé de LISTES_RATIOS → racines
+
+
+@dataclass(frozen=True)
 class Configuration:
     referentiel: str
     version: str
@@ -91,6 +115,10 @@ class Configuration:
     bilan_resultat: str | None = None                   # code du SIG ajouté aux capitaux propres
     postes_bilan: dict[str, PosteBilan] = field(default_factory=dict)
     index_racines_bilan: dict[str, RattachementBilan] = field(default_factory=dict)
+    poste_capitaux_propres: str | None = None           # poste « capitaux propres » (sans le résultat)
+    postes_dettes_financieres: tuple[str, ...] = ()     # postes des dettes financières stables
+    # Ratios (section [ratios], facultative : None si absente)
+    ratios: ParametresRatios | None = None
 
     def racine_du_compte(self, numero_compte: str) -> str | None:
         """Racine la plus longue de la configuration qui correspond au compte, ou None."""
@@ -299,8 +327,9 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
             f"(SIG définis : {', '.join(codes_sig)})."
         ))
 
-    classes_bilan, bilan_resultat, postes_bilan, index_bilan = _lire_bilan(
-        donnees.get("bilan"), tuple(regles.get("classes_a_classer", [])), set(codes_sig), index_racines, erreurs)
+    classes_gestion = tuple(regles.get("classes_a_classer", []))
+    bilan = _lire_bilan(donnees.get("bilan"), classes_gestion, set(codes_sig), index_racines, erreurs)
+    ratios = _lire_ratios(donnees.get("ratios"), bilan, classes_gestion, set(utilisables), set(codes_sig), erreurs)
 
     if erreurs:
         return ResultatConfiguration(None, tuple(erreurs))
@@ -319,10 +348,8 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
             sig=tuple(sig),
             caf=caf,
             cibles_ventilation=cibles_ventilation,
-            classes_bilan=classes_bilan,
-            bilan_resultat=bilan_resultat,
-            postes_bilan=postes_bilan,
-            index_racines_bilan=index_bilan,
+            **bilan,
+            ratios=ratios,
         ),
         (),
     )
@@ -333,10 +360,10 @@ def _lire_bilan(brut, classes_gestion: tuple[str, ...], codes_sig: set[str], ind
     """Section [bilan] (facultative). Mêmes règles que les rubriques : racines numériques, une
     racine dans un seul poste (sinon CONFIG_CONFLIT_RACINE), la plus longue l'emporte."""
     if brut is None:
-        return (), None, {}, {}
+        return {}
     if not isinstance(brut, dict):
         erreurs.append(_invalide("[bilan] doit être une table."))
-        return (), None, {}, {}
+        return {}
 
     classes = brut.get("classes")
     if (not isinstance(classes, list) or not classes
@@ -413,4 +440,82 @@ def _lire_bilan(brut, classes_gestion: tuple[str, ...], codes_sig: set[str], ind
                 f"La racine {racine} (poste « {code} », côté {postes[code].cote}) a si_solde_inverse = "
                 f"« {inverse} », du même côté : le poste inverse doit être de l'autre côté du bilan."
             ))
-    return tuple(classes), resultat, postes, index
+
+    # Postes utilisés par les ratios : existants, dans les ressources stables, sans doublon.
+    # (Sans aucun poste, l'erreur « au moins un poste » suffit : rien de plus à vérifier ici.)
+    poste_cp = brut.get("poste_capitaux_propres")
+    postes_df = brut.get("postes_dettes_financieres")
+    if not postes:
+        poste_cp, postes_df = None, []
+    elif not isinstance(poste_cp, str):
+        erreurs.append(_invalide('[bilan] doit contenir poste_capitaux_propres, le code d\'un poste (ex. "capitaux_propres").'))
+        poste_cp = None
+    if postes and (not isinstance(postes_df, list) or not postes_df or not all(isinstance(x, str) for x in postes_df)):
+        erreurs.append(_invalide('[bilan] doit contenir postes_dettes_financieres, une liste non vide de postes (ex. ["dettes_financieres"]).'))
+        postes_df = []
+    for cle, code in [("poste_capitaux_propres", poste_cp)] * (poste_cp is not None) + \
+                     [("postes_dettes_financieres", x) for x in postes_df]:
+        if code not in postes:
+            erreurs.append(_invalide(f"[bilan] {cle} : « {code} » n'est pas un poste de bilan du fichier."))
+        elif postes[code].masse != "ressources_stables":
+            erreurs.append(_invalide(
+                f"[bilan] {cle} : le poste « {code} » est en « {postes[code].masse} », pas en ressources stables."))
+    if len(set(postes_df)) != len(postes_df) or poste_cp in postes_df:
+        erreurs.append(_invalide("[bilan] un poste figure deux fois dans poste_capitaux_propres et postes_dettes_financieres."))
+
+    return {
+        "classes_bilan": tuple(classes), "bilan_resultat": resultat, "postes_bilan": postes,
+        "index_racines_bilan": index, "poste_capitaux_propres": poste_cp,
+        "postes_dettes_financieres": tuple(postes_df),
+    }
+
+
+def _lire_ratios(brut, bilan: dict, classes_gestion: tuple[str, ...], rubriques: set[str], codes_sig: set[str],
+                 erreurs: list[Anomalie]) -> ParametresRatios | None:
+    """Section [ratios] (facultative). Exige la section [bilan] et les rubriques et SIG des formules."""
+    if brut is None:
+        return None
+    if not isinstance(brut, dict):
+        erreurs.append(_invalide("[ratios] doit être une table."))
+        return None
+    if not bilan:
+        erreurs.append(_invalide("[ratios] exige la section [bilan] (capitaux propres et dettes financières)."))
+    for code in RUBRIQUES_RATIOS:
+        if code not in rubriques:
+            erreurs.append(_invalide(f"[ratios] : la rubrique « {code} », utilisée par les ratios, est absente."))
+    for code in SIG_RATIOS:
+        if code not in codes_sig:
+            erreurs.append(_invalide(f"[ratios] : le SIG « {code} », utilisé par les ratios, est absent."))
+
+    taux = None
+    try:
+        taux = Decimal(brut["taux_tva"]) if isinstance(brut.get("taux_tva"), str) else None
+    except InvalidOperation:
+        pass
+    if taux is None or not taux.is_finite() or not (Decimal(0) <= taux < 1):
+        erreurs.append(_invalide('[ratios] taux_tva doit être un texte décimal entre 0 et 1, ex. "0.20".'))
+    jours = brut.get("jours")
+    if not isinstance(jours, int) or isinstance(jours, bool) or jours <= 0:
+        erreurs.append(_invalide("[ratios] jours doit être un entier positif, ex. 360."))
+
+    classes = {"bilan": bilan.get("classes_bilan", ()), "gestion": classes_gestion}
+    racines: dict[str, tuple[str, ...]] = {}
+    for cle, nature in LISTES_RATIOS.items():
+        liste = brut.get(cle)
+        if not isinstance(liste, list) or not liste or not all(isinstance(r, str) and _FORME_RACINE.fullmatch(r) for r in liste):
+            erreurs.append(_invalide(f'[ratios] {cle} doit être une liste non vide de racines (chiffres), ex. ["411"].'))
+            continue
+        for r in liste:
+            if r[:1] not in classes[nature]:
+                erreurs.append(_invalide(f"[ratios] {cle} : la racine {r} n'est pas d'une classe de {nature}."))
+        for r in liste:
+            for autre in liste:
+                if r != autre and autre.startswith(r):
+                    erreurs.append(_invalide(
+                        f"[ratios] {cle} : la racine {autre} est comprise dans {r} (compte compté deux fois)."))
+        if len(set(liste)) != len(liste):
+            erreurs.append(_invalide(f"[ratios] {cle} : une racine figure deux fois."))
+        racines[cle] = tuple(liste)
+    if erreurs:
+        return None
+    return ParametresRatios(taux, Decimal(jours), racines)

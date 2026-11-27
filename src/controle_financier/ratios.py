@@ -1,0 +1,165 @@
+"""Ratios (étape 3, lot C).
+
+Les formules sont ici, en Python ; les listes de comptes et les paramètres (taux de TVA,
+nombre de jours) sont dans la section [ratios] de config/plan_sig.toml.
+
+    CA  = ventes de marchandises + production vendue (rubriques des SIG)
+    CP  = poste [bilan] poste_capitaux_propres + résultat des SIG ([bilan] resultat)
+    DF  = postes [bilan] postes_dettes_financieres (emprunts seuls)
+    CAF = CAF soustractive (égale à l'additive quand le contrôle croisé est conforme)
+
+    taux_marge_commerciale      marge commerciale ÷ ventes de marchandises × 100   (%)  « taux de marque »
+    taux_ebe                    EBE ÷ CA × 100                                       (%)
+    part_personnel_va           charges de personnel ÷ VA × 100                      (%)
+    part_ebe_va                 EBE ÷ VA × 100                                       (%)
+    rentabilite_nette           résultat net ÷ CA × 100                              (%)
+    caf_sur_ca                  CAF ÷ CA × 100                                       (%)
+    autonomie_financiere        CP ÷ (CP + DF) × 100                                 (%)  ≥ 50 % ⇔ DF ≤ CP
+    capacite_remboursement      DF ÷ CAF                                             (années)
+    delai_clients               clients ÷ (CA × (1 + TVA)) × jours                   (jours)
+    delai_fournisseurs          fournisseurs ÷ (achats HT × (1 + TVA)) × jours       (jours)
+    rotation_stocks_marchandises stock moyen ÷ coût d'achat des marchandises vendues × jours (jours)
+    rotation_stocks_matieres    stock moyen ÷ consommation de matières × jours       (jours)
+
+Stock moyen = (SI + SF) ÷ 2 ; SF = solde des comptes de stock ; SI = SF + solde du compte
+de variation de stock (sans compte de variation, SI = SF).
+
+Dénominateur ≤ 0 : valeur None et RATIO_NON_CALCULABLE (information, champ = code du
+ratio). Un numérateur négatif reste permis (un EBE négatif donne un taux négatif).
+Calcul en précision complète (28 chiffres significatifs) ; l'arrondi à 2 décimales ne se
+fait qu'en sortie (montant_en_texte).
+
+Rien n'est calculé (ratios = None, avec une raison) si : pas de section [ratios], une
+anomalie bloquante existe, le bilan fonctionnel n'est pas calculé, ou les SIG ou la CAF
+ne sont pas calculés.
+"""
+
+from dataclasses import dataclass
+from decimal import Context, Decimal, localcontext
+
+from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie
+from controle_financier.balance import Balance
+from controle_financier.bilan import BilanFonctionnel
+from controle_financier.caf import ResultatCAF
+from controle_financier.configuration import Configuration
+from controle_financier.montants import montant_en_texte
+from controle_financier.sig import ResultatSIG
+
+ZERO = Decimal("0")
+CENT = Decimal("100")
+UN = Decimal("1")
+DEUX = Decimal("2")
+PRECISION = Context(prec=28)
+
+
+@dataclass(frozen=True)
+class Ratio:
+    code: str
+    libelle: str
+    unite: str                       # "%", "années" ou "jours"
+    formule: str
+    numerateur: Decimal
+    denominateur: Decimal
+    multiplicateur: Decimal          # 100, 1 ou le nombre de jours
+    valeur: Decimal | None           # numérateur ÷ dénominateur × multiplicateur ; None si dénominateur ≤ 0
+
+
+@dataclass(frozen=True)
+class ResultatRatios:
+    calcule: bool
+    raison: str | None               # None si calculé ; sinon ratios_non_configures, anomalie_bloquante,
+                                     # bilan_non_calcule ou sig_non_calcule
+    ratios: dict[str, Ratio] | None  # dans l'ordre de la docstring
+    anomalies: tuple[Anomalie, ...]  # RATIO_NON_CALCULABLE
+
+
+def somme_comptes(balance: Balance, racines: tuple[str, ...]) -> Decimal:
+    """Somme des soldes (débit − crédit) des comptes qui commencent par l'une des racines."""
+    return sum((l.solde for l in balance.lignes if l.numero_compte.startswith(racines)), ZERO)
+
+
+def _montant_poste(bilan: BilanFonctionnel, code: str) -> Decimal:
+    return next(p.montant for m in bilan.masses.values() for p in m.postes if p.code == code)
+
+
+def _ratio(code, libelle, unite, formule, numerateur, denominateur, multiplicateur) -> Ratio:
+    valeur = None
+    if denominateur > 0:
+        with localcontext(PRECISION):
+            valeur = numerateur / denominateur * multiplicateur
+    return Ratio(code, libelle, unite, formule, numerateur, denominateur, multiplicateur, valeur)
+
+
+def calculer_ratios(
+    balance: Balance,
+    configuration: Configuration,
+    resultat_sig: ResultatSIG,
+    resultat_caf: ResultatCAF,
+    bilan: BilanFonctionnel,
+    anomalies_precedentes: tuple[Anomalie, ...] = (),
+) -> ResultatRatios:
+    p = configuration.ratios
+    if p is None:
+        return ResultatRatios(False, "ratios_non_configures", None, ())
+    if any(a.gravite is Gravite.BLOQUANTE for a in tuple(anomalies_precedentes) + bilan.anomalies):
+        return ResultatRatios(False, "anomalie_bloquante", None, ())
+    if not bilan.calcule:
+        return ResultatRatios(False, "bilan_non_calcule", None, ())
+    if not (resultat_sig.calcule and resultat_caf.calcule):
+        return ResultatRatios(False, "sig_non_calcule", None, ())
+
+    rub = {code: r.montant for code, r in resultat_sig.rubriques.items()}
+    sig = {code: s.montant for code, s in resultat_sig.sig.items()}
+    ca = rub["ventes_marchandises"] + rub["production_vendue"]
+    resultat_net = sig[configuration.sig_resultat_net]
+    caf = resultat_caf.caf["soustractive"].montant
+    cp = _montant_poste(bilan, configuration.poste_capitaux_propres) + bilan.resultat_exercice
+    df = sum((_montant_poste(bilan, c) for c in configuration.postes_dettes_financieres), ZERO)
+    ttc = UN + p.taux_tva
+    r = p.racines
+
+    sf_marchandises = somme_comptes(balance, r["stock_marchandises"])
+    si_marchandises = sf_marchandises + somme_comptes(balance, r["variation_stock_marchandises"])
+    sf_matieres = somme_comptes(balance, r["stock_matieres"])
+    si_matieres = sf_matieres + somme_comptes(balance, r["variation_stock_matieres"])
+
+    liste = [
+        _ratio("taux_marge_commerciale", "Taux de marge commerciale (taux de marque)", "%",
+               "marge commerciale ÷ ventes de marchandises × 100",
+               sig["marge_commerciale"], rub["ventes_marchandises"], CENT),
+        _ratio("taux_ebe", "Taux d'EBE", "%", "EBE ÷ CA × 100", sig["excedent_brut_exploitation"], ca, CENT),
+        _ratio("part_personnel_va", "Part du personnel dans la valeur ajoutée", "%",
+               "charges de personnel ÷ VA × 100", rub["charges_personnel"], sig["valeur_ajoutee"], CENT),
+        _ratio("part_ebe_va", "Part de l'EBE dans la valeur ajoutée", "%", "EBE ÷ VA × 100",
+               sig["excedent_brut_exploitation"], sig["valeur_ajoutee"], CENT),
+        _ratio("rentabilite_nette", "Rentabilité nette", "%", "résultat net ÷ CA × 100", resultat_net, ca, CENT),
+        _ratio("caf_sur_ca", "CAF sur chiffre d'affaires", "%", "CAF ÷ CA × 100", caf, ca, CENT),
+        _ratio("autonomie_financiere", "Autonomie financière", "%",
+               "capitaux propres ÷ (capitaux propres + dettes financières) × 100", cp, cp + df, CENT),
+        _ratio("capacite_remboursement", "Capacité de remboursement", "années",
+               "dettes financières ÷ CAF", df, caf, UN),
+        _ratio("delai_clients", "Délai de paiement des clients", "jours",
+               f"clients ÷ (CA × (1 + {p.taux_tva})) × {p.jours}",
+               somme_comptes(balance, r["comptes_clients"]), ca * ttc, p.jours),
+        _ratio("delai_fournisseurs", "Délai de paiement des fournisseurs", "jours",
+               f"fournisseurs ÷ (achats HT × (1 + {p.taux_tva})) × {p.jours}",
+               -somme_comptes(balance, r["comptes_fournisseurs"]),
+               somme_comptes(balance, r["comptes_achats_ht"]) * ttc, p.jours),
+        _ratio("rotation_stocks_marchandises", "Rotation des stocks de marchandises", "jours",
+               f"(SI + SF) ÷ 2 ÷ coût d'achat des marchandises vendues × {p.jours}",
+               (si_marchandises + sf_marchandises) / DEUX, rub["cout_achat_marchandises_vendues"], p.jours),
+        _ratio("rotation_stocks_matieres", "Rotation des stocks de matières", "jours",
+               f"(SI + SF) ÷ 2 ÷ consommation de matières × {p.jours}",
+               (si_matieres + sf_matieres) / DEUX, somme_comptes(balance, r["consommation_matieres"]), p.jours),
+    ]
+
+    anomalies = tuple(
+        creer_anomalie(
+            "RATIO_NON_CALCULABLE",
+            f"Ratio « {x.libelle} » non calculable : son dénominateur vaut {montant_en_texte(x.denominateur)} "
+            f"(il doit être strictement positif). Formule : {x.formule}.",
+            obtenu=x.denominateur, champ=x.code,
+        )
+        for x in liste if x.valeur is None
+    )
+    return ResultatRatios(True, None, {x.code: x for x in liste}, anomalies)

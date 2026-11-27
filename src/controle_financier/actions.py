@@ -60,6 +60,7 @@ CATALOGUE_ACTIONS: dict[str, TypeAction] = {
     "COMPTE_BILAN_NON_CLASSE":     TypeAction.COMPLETER,     # racine à ajouter à la configuration (humain)
     "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL": TypeAction.AUCUNE,
     "BILAN_NON_CONFIGURE":         TypeAction.AUCUNE,
+    "RATIO_NON_CALCULABLE":        TypeAction.AUCUNE,
     "SOLDE_ANORMAL":               TypeAction.VERIFIER_SAISIE,
     # Contrôles croisés, outil
     "ECART_CONTROLE_CROISE":       TypeAction.ESCALADER,

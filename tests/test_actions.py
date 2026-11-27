@@ -77,6 +77,7 @@ def test_code_inconnu_sans_action_refuse():
         ("LIGNE_A_ZERO", TypeAction.AUCUNE),
         ("COMPTE_NON_CLASSE_SOLDE_NUL", TypeAction.AUCUNE),
         ("BILAN_NON_CONFIGURE", TypeAction.AUCUNE),
+        ("RATIO_NON_CALCULABLE", TypeAction.AUCUNE),
     ],
 )
 def test_type_d_action_du_code(code, attendu):
