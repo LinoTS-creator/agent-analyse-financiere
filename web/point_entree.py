@@ -14,6 +14,7 @@ Les données restent dans le navigateur : rien n'est envoyé nulle part.
 import shutil
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -33,13 +34,26 @@ def nom_de_fichier(nom: str) -> str:
     return nom if nom not in ("", ".", "..") else NOM_PAR_DEFAUT
 
 
-def analyser_texte(nom: str, contenu: bytes, date_execution: str) -> str:
+def date_maintenant() -> str:
+    """Même date par défaut que la commande : maintenant, en UTC, à la seconde."""
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def en_octets(contenu) -> bytes:
+    """Octets reçus de Python (bytes) ou du navigateur (Uint8Array, vu par Pyodide comme un JsProxy)."""
+    if hasattr(contenu, "to_bytes"):
+        contenu = contenu.to_bytes()
+    return bytes(contenu)
+
+
+def analyser_texte(nom: str, contenu: bytes, date_execution: str | None = None) -> str:
     """Analyse le CSV `contenu` (octets) et renvoie le texte JSON, identique à celui de la commande
-    `python -m controle_financier <nom> --date <date_execution>`."""
+    `python -m controle_financier <nom> --date <date_execution>` (sans date : maintenant, en UTC)."""
+    date_execution = date_execution or date_maintenant()
     dossier = Path(tempfile.mkdtemp(prefix="analyse_"))
     try:
         chemin = dossier / nom_de_fichier(nom)
-        chemin.write_bytes(bytes(contenu))
+        chemin.write_bytes(en_octets(contenu))
         try:
             resultat = analyser(chemin, CONFIG_PAR_DEFAUT, date_execution, DIAGNOSTIC_PAR_DEFAUT)
         except Exception as erreur:   # comme la commande : jamais de traceback, une anomalie ERREUR_INTERNE
@@ -47,3 +61,15 @@ def analyser_texte(nom: str, contenu: bytes, date_execution: str) -> str:
         return vers_json(resultat)
     finally:
         shutil.rmtree(dossier, ignore_errors=True)
+
+
+def analyser_pour_la_page(nom: str, contenu, date_execution: str | None = None) -> str:
+    """Pour la page : {"json": texte JSON de l'analyse (à télécharger), "vue": blocs à afficher}."""
+    import json
+
+    if str(Path(__file__).resolve().parent) not in sys.path:      # vue_page.py est à côté de ce fichier
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from vue_page import vue
+
+    texte = analyser_texte(nom, contenu, date_execution)
+    return json.dumps({"json": texte, "vue": vue(json.loads(texte))}, ensure_ascii=False)

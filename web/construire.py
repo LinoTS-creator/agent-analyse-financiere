@@ -9,7 +9,11 @@ Contenu produit (tout est déterministe : deux constructions donnent les mêmes 
                         exécution ENREGISTRÉE avec l'agent factice (réponses écrites à
                         l'avance), aucune IA en direct ; avec le journal brut pour le vérifier.
   manifeste.json        liste des fichiers produits, avec taille et empreinte SHA-256.
-  (lots suivants : index.html, style.css, app.js, moteur.mjs, et Pyodide copié par le workflow.)
+  index.html, style.css, app.js, moteur.mjs   la page (lot W2).
+  pyodide/              les 5 fichiers de Pyodide 314.0.3 chargés au démarrage, copiés depuis
+                        un CACHE LOCAL (--pyodide, défaut cache/pyodide-314.0.3, jamais versionné)
+                        après vérification de chaque empreinte (web/pyodide-314.0.3.sha256).
+                        Sans cache, la page est construite sans Pyodide (elle ne démarre pas).
 
 Bibliothèque standard uniquement ; aucun appel réseau.
 """
@@ -29,9 +33,12 @@ sys.path.insert(0, str(RACINE / "src"))
 from controle_financier.correction.demos import DATE_DEMO, DEMOS, lancer_demo  # noqa: E402
 from controle_financier.correction.journal import lire_journal  # noqa: E402
 
+CACHE_PYODIDE = RACINE / "cache" / "pyodide-314.0.3"
+EMPREINTES_PYODIDE = RACINE / "web" / "pyodide-314.0.3.sha256"
 DATE_ZIP = (1980, 1, 1, 0, 0, 0)               # date fixe dans le zip : mêmes octets à chaque construction
 FICHIERS_CONFIG = ("plan_sig.toml", "diagnostic.toml")
-FICHIERS_PAGE = ("index.html", "style.css", "app.js", "moteur.mjs")   # ajoutés aux lots W2 et W3
+FICHIERS_PAGE = ("index.html", "style.css", "app.js", "moteur.mjs")
+FICHIERS_PYTHON_PAGE = ("point_entree.py", "vue_page.py")             # à la racine du paquet
 AVERTISSEMENT_DEMO = ("Exécution enregistrée avec un agent scripté (réponses écrites à l'avance) : "
                       "ce n'est pas une IA en direct.")
 DESCRIPTIONS = {
@@ -60,7 +67,8 @@ def fichiers_du_paquet() -> list[tuple[str, Path]]:
     code = [(p.relative_to(RACINE).as_posix(), p) for p in (RACINE / "src" / "controle_financier").rglob("*.py")
             if "__pycache__" not in p.parts]
     config = [(f"config/{nom}", RACINE / "config" / nom) for nom in FICHIERS_CONFIG]
-    return sorted(code + config + [("point_entree.py", RACINE / "web" / "point_entree.py")])
+    page = [(nom, RACINE / "web" / nom) for nom in FICHIERS_PYTHON_PAGE]
+    return sorted(code + config + page)
 
 
 def ecrire_paquet(destination: Path) -> None:
@@ -70,6 +78,33 @@ def ecrire_paquet(destination: Path) -> None:
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             z.writestr(info, source.read_bytes())
+
+
+# ---------------------------------------------------------------------------
+# Pyodide (cache local vérifié)
+# ---------------------------------------------------------------------------
+
+
+class ErreurPyodide(Exception):
+    """Cache de Pyodide incomplet ou fichier d'empreinte différente : rien n'est copié."""
+
+
+def empreintes_pyodide() -> dict[str, str]:
+    """Fichier → empreinte SHA-256 attendue (lignes « <empreinte>  <fichier> » de sha256sum)."""
+    lignes = [l for l in EMPREINTES_PYODIDE.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")]
+    return {l.split("  ")[1]: l.split("  ")[0] for l in lignes}
+
+
+def verifier_cache_pyodide(cache: Path) -> list[str]:
+    """Problèmes du cache (liste vide = les 5 fichiers sont là, avec les bonnes empreintes)."""
+    problemes = []
+    for nom, attendue in empreintes_pyodide().items():
+        chemin = Path(cache) / nom
+        if not chemin.is_file():
+            problemes.append(f"{nom} absent de {cache}")
+        elif hashlib.sha256(chemin.read_bytes()).hexdigest() != attendue:
+            problemes.append(f"{nom} : empreinte différente de {EMPREINTES_PYODIDE.name}")
+    return problemes
 
 
 # ---------------------------------------------------------------------------
@@ -169,9 +204,16 @@ def _ecrire_json(chemin: Path, contenu) -> None:
     chemin.write_text(json.dumps(contenu, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
-def construire(sortie: Path) -> dict:
-    """Construit `sortie` (neuf, ou une construction précédente : elle est remplacée). Renvoie le manifeste."""
+def construire(sortie: Path, cache_pyodide: Path | None = None) -> dict:
+    """Construit `sortie` (neuf, ou une construction précédente : elle est remplacée). Renvoie le manifeste.
+
+    cache_pyodide : dossier des 5 fichiers de Pyodide ; vérifié AVANT toute écriture (ErreurPyodide).
+    None : Pyodide n'est pas copié."""
     sortie = Path(sortie)
+    if cache_pyodide is not None:
+        problemes = verifier_cache_pyodide(cache_pyodide)
+        if problemes:
+            raise ErreurPyodide("cache de Pyodide refusé : " + " ; ".join(problemes) + ".")
     if sortie.exists():
         if not (sortie / "manifeste.json").is_file():
             raise FileExistsError(f"{sortie} existe et n'est pas une construction précédente : rien n'est écrasé.")
@@ -183,6 +225,10 @@ def construire(sortie: Path) -> dict:
     for nom in FICHIERS_PAGE:
         if (RACINE / "web" / nom).is_file():
             shutil.copyfile(RACINE / "web" / nom, sortie / nom)
+    if cache_pyodide is not None:
+        (sortie / "pyodide").mkdir()
+        for nom in empreintes_pyodide():
+            shutil.copyfile(Path(cache_pyodide) / nom, sortie / "pyodide" / nom)
     with tempfile.TemporaryDirectory() as temporaire:
         for nom in DEMOS:
             _ecrire_json(sortie / "demos" / f"{nom}.json", deroule(nom, Path(temporaire) / nom))
@@ -201,10 +247,23 @@ def construire(sortie: Path) -> dict:
 def main(argv=None) -> int:
     parseur = argparse.ArgumentParser(description="Construit le dossier de la page web statique.")
     parseur.add_argument("--sortie", default=str(RACINE / "site"), help="dossier produit (défaut : site/)")
+    parseur.add_argument("--pyodide", help=f"cache local des fichiers de Pyodide (défaut : {CACHE_PYODIDE}, s'il existe)")
+    parseur.add_argument("--sans-pyodide", action="store_true", help="ne pas copier Pyodide (la page ne démarrera pas)")
     args = parseur.parse_args(argv)
+    if args.sans_pyodide:
+        cache = None
+    elif args.pyodide:
+        cache = Path(args.pyodide)
+    elif CACHE_PYODIDE.is_dir():
+        cache = CACHE_PYODIDE
+    else:
+        print(f"Erreur : pas de cache de Pyodide dans {CACHE_PYODIDE}. Remplissez-le "
+              "(python web/remplir_cache_pyodide.py), indiquez --pyodide, ou construisez avec --sans-pyodide.",
+              file=sys.stderr)
+        return 3
     try:
-        manifeste = construire(Path(args.sortie))
-    except FileExistsError as e:
+        manifeste = construire(Path(args.sortie), cache)
+    except (FileExistsError, ErreurPyodide) as e:
         print(f"Erreur : {e}", file=sys.stderr)
         return 3
     total = sum(f["taille"] for f in manifeste["fichiers"])

@@ -28,3 +28,5 @@ travail/
 
 # Page web construite (python web/construire.py)
 site/
+# Cache local des fichiers de Pyodide (jamais versionné)
+cache/

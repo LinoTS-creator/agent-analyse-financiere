@@ -957,9 +957,39 @@ autant qu'un vrai agent, et pas plus :
 Plan validé : une page statique, hébergée sur GitHub Pages, **sans serveur et
 sans aucun appel d'API**. Pyodide exécute dans le navigateur **le même code
 Python que les tests** ; aucun calcul n'est réécrit en JavaScript. Les données
-restent dans le navigateur. Réalisée en quatre lots : **W1 fait** (point
-d'entrée, construction, mesure du poids) ; W2 (onglet Analyse), W3 (onglet
-Boucle de correction), W4 (test dans Pyodide, déploiement) restent à faire.
+restent dans le navigateur. Réalisée en quatre lots : **W1 et W2 faits** (point
+d'entrée, construction, poids mesuré ; onglet Analyse) ; W3 (onglet Boucle de
+correction) et W4 (test dans Pyodide, déploiement) restent à faire.
+
+### Essayer la page sur un Mac (serveur local)
+
+Depuis le dossier du projet, environnement virtuel activé :
+
+1. Remplir une fois le cache local de Pyodide (13,5 Mo, dans `cache/`, jamais
+   versionné ; chaque fichier est vérifié par son empreinte) :
+
+   ```bash
+   python web/remplir_cache_pyodide.py
+   ```
+
+2. Construire la page dans `site/` (Pyodide copié depuis le cache, empreintes
+   vérifiées de nouveau) :
+
+   ```bash
+   python web/construire.py
+   ```
+
+3. La servir sur votre ordinateur seulement (127.0.0.1), puis ouvrir
+   http://127.0.0.1:8000/ dans Safari, Chrome ou Firefox (Ctrl+C pour arrêter) :
+
+   ```bash
+   python web/serveur_local.py
+   ```
+
+Ouvrir directement `site/index.html` (adresse `file://`) ne fonctionne pas : un
+navigateur refuse de charger des modules et du WebAssembly hors d'un serveur.
+Comme GitHub Pages, `serveur_local.py` n'envoie aucun en-tête de sécurité : la
+CSP essayée est bien celle de la balise `<meta>`.
 
 ### Lot W1 — point d'entrée et construction
 
@@ -1030,13 +1060,46 @@ S'y ajoute le démarrage de Pyodide (compilation du WebAssembly, lecture de la
 bibliothèque standard), **mesuré au lot W4** dans le test Node. Aux visites
 suivantes, les fichiers viennent du cache du navigateur.
 
+### Lot W2 — onglet Analyse
+
+- **Fichiers** : `web/index.html` (structure, CSP, mentions), `web/style.css`,
+  `web/app.js` (affichage, dépôt, exemple, téléchargement), `web/moteur.mjs`
+  (démarrage de Pyodide, appel du point d'entrée), `web/vue_page.py` (mise en
+  forme, en Python), `web/serveur_local.py`, `web/remplir_cache_pyodide.py`.
+- **Toute la mise en forme est en Python** (`vue_page.py`, testée par pytest) :
+  le JavaScript ne reçoit que des blocs de texte déjà rédigés (paragraphes,
+  tableaux, sous-sections) et les affiche avec `textContent`. Montants au
+  format français : `1 234,56 €`.
+- **Sections dépliables** : statut et équilibre (avec la traçabilité :
+  empreinte de la balance, versions), SIG et CAF par les deux méthodes avec le
+  détail par compte, bilan fonctionnel (masses, postes, comptes), ratios,
+  diagnostic (points d'attention, pistes, solidité, règles non évaluées),
+  contrôles croisés, anomalies avec leur action suggérée. Une valeur absente
+  est toujours expliquée (« Les SIG ne sont pas calculés, car une anomalie
+  bloquante existe »).
+- **Balance d'exemple en un clic**, analysée à la date fixe
+  `2026-01-15T09:00:00+01:00` : le JSON téléchargé est alors identique à
+  `docs/exemple_sortie.json`. Un fichier déposé est daté de maintenant, en UTC,
+  comme la commande.
+- **CSP** (balise `<meta>`) : `default-src 'none'`, `script-src 'self'
+  'wasm-unsafe-eval'`, `connect-src 'self'`, aucun domaine externe, ni
+  `'unsafe-eval'` ni `'unsafe-inline'` ; aucun script ni style en ligne.
+- **Accessibilité** : page en français, boutons et champ de fichier
+  accessibles au clavier, focus visible, tableaux défilables au clavier,
+  messages annoncés (`aria-live`), mise en page sur une colonne sur téléphone,
+  thème clair ou sombre selon le système.
+- **Vérifié dans un vrai navigateur** (navigateur intégré, serveur local) :
+  Pyodide démarre **avec la CSP de la page** ; la balance d'exemple donne un
+  JSON **identique octet pour octet** à `docs/exemple_sortie.json` (même
+  SHA-256) ; une requête vers un autre site est bloquée (violation
+  `connect-src`) ; un libellé contenant `<b>` reste du texte ; analyse lancée
+  au clavier seul ; aucun défilement horizontal à 375 px de large.
+
 ### À faire aux lots suivants (décidé)
 
-- **CSP** dans une balise `<meta http-equiv="Content-Security-Policy">` (GitHub
-  Pages n'envoie pas d'en-têtes personnalisés), avec `'wasm-unsafe-eval'` dans
-  `script-src` (sans quoi Pyodide ne peut pas compiler le WebAssembly) et
-  `connect-src 'self'` ; testé au lot W2, et vérifié au lot W4 en démarrant
-  Pyodide avec cette CSP.
+- Test `web` (Node) au lot W4 : il démarre Pyodide comme la page. Node
+  n'applique pas de CSP : le démarrage **sous la CSP** se vérifie dans un
+  navigateur (fait au lot W2, à refaire après le déploiement).
 - Pyodide servi par GitHub Pages (copié par le workflow, empreintes vérifiées),
   pas par un CDN ; page en français, sans traceur ; suite pytest aussi sous
   Python 3.14 (version de Pyodide).

@@ -136,7 +136,9 @@ def test_contenu_du_paquet(site):
 def test_paquet_identique_aux_sources_et_dates_fixes(site):
     with zipfile.ZipFile(site / "paquet.zip") as z:
         for info in z.infolist():
-            source = RACINE / "web" / "point_entree.py" if info.filename == "point_entree.py" else RACINE / info.filename
+            # Fichiers Python de la page, à la racine du paquet (vue_page.py ajouté au lot W2).
+            racine = info.filename in ("point_entree.py", "vue_page.py")
+            source = RACINE / "web" / info.filename if racine else RACINE / info.filename
             assert z.read(info) == source.read_bytes(), info.filename
             assert info.date_time == (1980, 1, 1, 0, 0, 0)
 
@@ -280,3 +282,352 @@ def test_empreintes_de_reference_de_pyodide_au_format_sha256sum():
     assert all(re.fullmatch(r"[0-9a-f]{64}  [A-Za-z0-9_.-]+", l) for l in lignes), lignes
     assert [l.split("  ")[1] for l in lignes] == [
         "pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]
+
+
+# ==========================================================================
+# Lot W2 : vue préparée en Python
+# ==========================================================================
+
+vue_page = _charger("vue_page")
+
+
+def _vue(texte_json):
+    return vue_page.vue(json.loads(texte_json))
+
+
+def _section(vue, ident):
+    return next(s for s in vue["sections"] if s["id"] == ident)
+
+
+def _feuilles(valeur):
+    """Toutes les valeurs « feuilles » d'une vue (pour vérifier qu'il n'y a que du texte)."""
+    if isinstance(valeur, dict):
+        for cle, v in valeur.items():
+            if cle != "numeriques":             # numéros de colonnes alignées à droite, pas des valeurs
+                yield from _feuilles(v)
+    elif isinstance(valeur, list):
+        for v in valeur:
+            yield from _feuilles(v)
+    else:
+        yield valeur
+
+
+def _tous_les_textes(blocs):
+    for b in blocs:
+        if b["type"] == "paragraphe":
+            yield b["texte"]
+        elif b["type"] == "tableau":
+            yield from (c for l in b["lignes"] for c in l)
+        else:
+            yield b["titre"]
+            yield from _tous_les_textes(b["blocs"])
+
+
+@pytest.mark.parametrize("brut, attendu", [
+    ("1234.56", "1 234,56 €"), ("264100.00", "264 100,00 €"), ("-7200.00", "-7 200,00 €"),
+    ("0.00", "0,00 €"), ("1234567.5", "1 234 567,50 €"), (None, "—"),
+])
+def test_montant_au_format_francais(brut, attendu):
+    assert vue_page.montant_fr(brut) == attendu
+
+
+def test_vue_de_l_exemple():
+    v = _vue(EXEMPLE_SORTIE.read_text(encoding="utf-8"))
+    assert v["statut"] == {"code": "ok", "texte": "OK"}
+    assert [s["id"] for s in v["sections"]] == ["statut", "sig", "caf", "bilan", "ratios", "diagnostic", "controles", "anomalies"]
+    assert ["Soldes intermédiaires de gestion" in s["titre"] for s in v["sections"]].count(True) == 1
+    sig = _section(v, "sig")["blocs"][0]
+    assert ["Résultat net de l'exercice", "12 300,00 €"] in sig["lignes"] or \
+        any(l[1] == "12 300,00 €" for l in sig["lignes"])
+    ratios = {l[0]: l[1] for l in _section(v, "ratios")["blocs"][0]["lignes"]}
+    assert list(ratios.values()) == ["41,43 %", "14,16 %", "70,59 %", "29,75 %", "9,84 %", "11,60 %", "65,24 %",
+                                     "2,07 ans", "43,20 jours", "54,96 jours", "87,80 jours", "93,10 jours"]
+    bilan = dict(_section(v, "bilan")["blocs"][0]["lignes"])
+    assert (bilan["Fonds de roulement (FR)"], bilan["Besoin en fonds de roulement hors exploitation (BFRHE)"]) == \
+        ("33 800,00 €", "-7 200,00 €")
+    assert "Aucun point d'attention : aucune règle ne se déclenche." in _tous_les_textes(_section(v, "diagnostic")["blocs"])
+    assert [l[1] for l in _section(v, "controles")["blocs"][0]["lignes"]] == ["Conforme"] * 3
+    assert _section(v, "anomalies")["titre"] == "Anomalies (0)"
+
+
+def test_vue_detail_par_compte_sig_caf_bilan():
+    v = _vue(EXEMPLE_SORTIE.read_text(encoding="utf-8"))
+    marge = next(b for b in _section(v, "sig")["blocs"] if b["type"] == "sous_section" and b["titre"].startswith("Marge commerciale"))
+    assert marge["blocs"][1]["lignes"][0] == ["707", "Ventes de marchandises", "-70 000,00 €", "70 000,00 €", "19"]
+    assert [b["titre"] for b in _section(v, "caf")["blocs"] if b["type"] == "sous_section"] == [
+        "Méthode soustractive (depuis l'EBE) : 14 500,00 €", "Méthode additive (depuis le résultat net) : 14 500,00 €"]
+    textes = list(_tous_les_textes(_section(v, "bilan")["blocs"]))
+    assert "5122" in textes and "Banque B (découvert)" in textes
+
+
+def test_vue_que_du_texte():
+    v = _vue(EXEMPLE_SORTIE.read_text(encoding="utf-8"))
+    assert all(isinstance(f, (str, bool)) for f in _feuilles(v))            # aucun nombre : du texte mis en forme
+    for s in v["sections"]:
+        for b in s["blocs"]:
+            if b["type"] == "tableau":
+                assert all(isinstance(c, str) for l in b["lignes"] for c in l)
+
+
+def test_vue_balance_bloquante_explique_les_valeurs_absentes(tmp_path):
+    chemin = ecrire(tmp_path / "b.csv", CAS["compte_d_attente"])
+    v = _vue(point_entree.analyser_texte(chemin.name, chemin.read_bytes(), DATE_EXEMPLE))
+    assert v["statut"]["code"] == "bloquant"
+    attendus = {"sig": "Les SIG ne sont pas calculés", "caf": "La CAF n'est pas calculée",
+                "bilan": "Le bilan fonctionnel n'est pas calculé", "ratios": "Les ratios ne sont pas calculés",
+                "diagnostic": "Le diagnostic n'est pas établi"}
+    for ident, debut in attendus.items():
+        assert _section(v, ident)["blocs"][0]["texte"] == f"{debut}, car une anomalie bloquante existe (voir « Anomalies »)."
+    anomalies = _section(v, "anomalies")
+    assert anomalies["ouvert"] and anomalies["blocs"][0]["lignes"][0][:3] == ["Bloquante", "COMPTE_BILAN_NON_CLASSE", "471"]
+    assert anomalies["blocs"][0]["lignes"][0][5:7] == ["COMPLETER", "non"]
+
+
+def test_vue_diagnostic_points_et_regles_non_evaluees(tmp_path):
+    lignes = [l for l in BALANCE_BILAN if l[0] not in ("641", "5121")] + [
+        ("641", "Rémunérations du personnel", "60000", "0"), ("5121", "Banque A", "0", "1700")]
+    chemin = ecrire(tmp_path / "b.csv", lignes)
+    v = _vue(point_entree.analyser_texte(chemin.name, chemin.read_bytes(), DATE_EXEMPLE))
+    blocs = _section(v, "diagnostic")["blocs"]
+    titres = [b["titre"] for b in blocs if b["type"] == "sous_section"]
+    assert "Part du personnel dans la valeur ajoutée élevée (solidité : fragile)" in titres
+    assert titres[-1] == "Règles non évaluées"
+    ratios = {l[0]: l[1] for l in _section(v, "ratios")["blocs"][0]["lignes"]}
+    assert ratios["Capacité de remboursement"] == "non calculable"
+
+
+def test_analyser_pour_la_page_json_identique_et_vue():
+    r = json.loads(point_entree.analyser_pour_la_page("exemple_balance.csv", EXEMPLE_BALANCE.read_bytes(), DATE_EXEMPLE))
+    assert r["json"].encode("utf-8") == EXEMPLE_SORTIE.read_bytes()
+    assert r["vue"] == vue_page.vue(json.loads(r["json"]))
+
+
+def test_octets_venus_du_navigateur():
+    class FauxUint8Array:              # ce que Pyodide transmet : un JsProxy avec to_bytes()
+        def to_bytes(self):
+            return EXEMPLE_BALANCE.read_bytes()
+    assert point_entree.analyser_texte("exemple_balance.csv", FauxUint8Array(), DATE_EXEMPLE).encode() == \
+        EXEMPLE_SORTIE.read_bytes()
+
+
+def test_sans_date_maintenant_en_utc_comme_la_commande():
+    import re
+    date = json.loads(point_entree.analyser_texte("b.csv", EXEMPLE_BALANCE.read_bytes()))["meta"]["date_execution"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", date)
+
+
+def test_paquet_autonome_vue_comprise(site, tmp_path):
+    with zipfile.ZipFile(site / "paquet.zip") as z:
+        z.extractall(tmp_path / "app")
+    script = ("import sys, json; sys.path.insert(0, sys.argv[1]); import point_entree;"
+              "r = json.loads(point_entree.analyser_pour_la_page('exemple_balance.csv', open(sys.argv[2], 'rb').read(),"
+              " sys.argv[3])); print(r['vue']['statut']['texte'], len(r['vue']['sections']))")
+    r = subprocess.run([sys.executable, "-I", "-S", "-c", script, str(tmp_path / "app"), str(EXEMPLE_BALANCE),
+                        DATE_EXEMPLE], capture_output=True, timeout=60, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "OK 8"
+
+
+# ==========================================================================
+# Lot W2 : page (HTML, CSS, JavaScript)
+# ==========================================================================
+
+from html.parser import HTMLParser
+
+PAGE = {nom: (RACINE / "web" / nom).read_text(encoding="utf-8") for nom in ("index.html", "style.css", "app.js", "moteur.mjs")}
+
+
+class _Analyseur(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.balises, self.textes, self.pile = [], {}, []
+
+    def handle_starttag(self, tag, attrs):
+        self.balises.append((tag, dict(attrs)))
+        self.pile.append(dict(attrs).get("id"))
+
+    def handle_endtag(self, tag):
+        if self.pile:
+            self.pile.pop()
+
+    def handle_data(self, data):
+        for ident in filter(None, self.pile):
+            self.textes[ident] = self.textes.get(ident, "") + data
+
+
+def _html():
+    a = _Analyseur()
+    a.feed(PAGE["index.html"])
+    return a
+
+
+def _csp():
+    meta = [attrs for tag, attrs in _html().balises
+            if tag == "meta" and attrs.get("http-equiv", "").lower() == "content-security-policy"]
+    assert len(meta) == 1
+    return {d.split()[0]: d.split()[1:] for d in (x.strip() for x in meta[0]["content"].split(";")) if d}
+
+
+def test_csp_dans_une_balise_meta_wasm_autorise_sans_domaine_externe():
+    csp = _csp()
+    assert csp["default-src"] == ["'none'"]
+    assert csp["script-src"] == ["'self'", "'wasm-unsafe-eval'"]          # Pyodide compile son WebAssembly
+    assert csp["connect-src"] == ["'self'"]                                 # aucune connexion vers l'extérieur
+    assert csp["object-src"] == ["'none'"] and csp["base-uri"] == ["'none'"]
+    for directive, sources in csp.items():
+        for s in sources:
+            assert s in ("'self'", "'none'", "'wasm-unsafe-eval'"), (directive, s)   # ni domaine, ni data:, ni *
+    assert "'unsafe-eval'" not in PAGE["index.html"] and "'unsafe-inline'" not in PAGE["index.html"]
+
+
+def test_csp_respectee_par_la_page_aucun_script_ou_style_en_ligne():
+    a = _html()
+    scripts = [attrs for tag, attrs in a.balises if tag == "script"]
+    assert scripts == [{"type": "module", "src": "app.js"}]
+    assert not [t for t, attrs in a.balises if t == "style" or "style" in attrs or any(k.startswith("on") for k in attrs)]
+    assert "<script>" not in PAGE["index.html"]
+
+
+@pytest.mark.parametrize("ident, extrait", [
+    ("mention-donnees", "Vos données restent dans votre navigateur"),
+    ("mention-configuration", "Configuration 0.9, pas encore validée sur un corrigé officiel"),
+    ("mention-perimetre", "Seuils indicatifs, un seul exercice"),
+])
+def test_les_trois_mentions_en_haut_de_la_page(ident, extrait):
+    a = _html()
+    assert extrait in " ".join(a.textes[ident].split())
+    position = PAGE["index.html"].index(f'id="{ident}"')
+    assert position < PAGE["index.html"].index("<main")                 # avant le contenu
+
+
+def test_mention_de_version_conforme_a_la_configuration():
+    from controle_financier.configuration import charger_configuration
+    version = charger_configuration(RACINE / "config" / "plan_sig.toml").configuration.version
+    assert version.startswith("0.9") and "Configuration 0.9" in PAGE["index.html"]
+
+
+@pytest.mark.parametrize("interdit", ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(",
+                                      "new Function", "setAttribute(\"style\"", ".style."])
+def test_javascript_jamais_de_html_interprete_ni_eval(interdit):
+    for nom in ("app.js", "moteur.mjs"):
+        assert interdit not in PAGE[nom], (nom, interdit)
+    assert "textContent" in PAGE["app.js"]
+
+
+def test_aucune_adresse_externe_dans_la_page():
+    for nom, texte in PAGE.items():
+        assert "http://" not in texte and "https://" not in texte and "//cdn" not in texte, nom
+    assert "@import" not in PAGE["style.css"] and "url(" not in PAGE["style.css"]
+
+
+def test_page_accessible_et_adaptee_au_telephone():
+    a = _html()
+    attrs = {tag: at for tag, at in a.balises if tag in ("html",)}
+    assert attrs["html"]["lang"] == "fr"
+    assert any(t == "meta" and at.get("name") == "viewport" and "width=device-width" in at["content"] for t, at in a.balises)
+    assert any(t == "label" and at.get("for") == "fichier" for t, at in a.balises)
+    statut = [at for t, at in a.balises if at.get("id") in ("chargement", "message")]
+    assert all(at.get("aria-live") == "polite" for at in statut) and len(statut) == 2
+    assert ":focus-visible" in PAGE["style.css"] and "@media (max-width" in PAGE["style.css"]
+    assert "tabIndex = 0" in PAGE["app.js"]                                  # tableaux défilables au clavier
+    assert all(at.get("type") == "button" for t, at in a.balises if t == "button")
+
+
+def test_message_de_chargement_pendant_le_demarrage():
+    assert "Chargement du moteur de calcul" in _html().textes["chargement"]
+    assert "Moteur de calcul prêt" in PAGE["app.js"]
+
+
+def test_date_de_l_exemple_dans_la_page_identique_a_celle_de_docs():
+    assert f'const DATE_EXEMPLE = "{DATE_EXEMPLE}";' in PAGE["app.js"]
+    assert json.loads(EXEMPLE_SORTIE.read_text(encoding="utf-8"))["meta"]["date_execution"] == DATE_EXEMPLE
+
+
+def test_construction_copie_les_fichiers_de_la_page(site):
+    for nom in ("index.html", "style.css", "app.js", "moteur.mjs"):
+        assert (site / nom).read_bytes() == (RACINE / "web" / nom).read_bytes()
+
+
+# ==========================================================================
+# Lot W2 : Pyodide depuis un cache local vérifié
+# ==========================================================================
+
+
+def test_cache_absent_ou_faux_refuse_sans_toucher_au_site(tmp_path):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "pyodide.mjs").write_text("faux", encoding="utf-8")
+    problemes = construction.verifier_cache_pyodide(cache)
+    assert len(problemes) == 5
+    assert "pyodide.mjs : empreinte différente" in problemes[0] and "absent" in problemes[1]
+    sortie = tmp_path / "site"
+    construction.construire(sortie)
+    avant = (sortie / "manifeste.json").read_bytes()
+    with pytest.raises(construction.ErreurPyodide):
+        construction.construire(sortie, cache)
+    assert (sortie / "manifeste.json").read_bytes() == avant              # rien n'a été écrasé
+
+
+def test_construction_sans_cache_par_defaut_refusee(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(construction, "CACHE_PYODIDE", tmp_path / "absent")
+    assert construction.main(["--sortie", str(tmp_path / "site")]) == 3
+    assert "pas de cache de Pyodide" in capsys.readouterr().err
+    assert construction.main(["--sortie", str(tmp_path / "site"), "--sans-pyodide"]) == 0
+
+
+@pytest.mark.skipif(not (RACINE / "cache" / "pyodide-314.0.3").is_dir(), reason="cache local de Pyodide absent")
+def test_construction_avec_le_cache_local_verifie(tmp_path):
+    construction.construire(tmp_path / "site", RACINE / "cache" / "pyodide-314.0.3")
+    copies = sorted(p.name for p in (tmp_path / "site" / "pyodide").iterdir())
+    assert copies == sorted(construction.empreintes_pyodide())
+    assert construction.verifier_cache_pyodide(tmp_path / "site" / "pyodide") == []
+
+
+remplissage = None
+
+
+def _remplissage():
+    global remplissage
+    if remplissage is None:
+        sys.path.insert(0, str(RACINE / "web"))
+        remplissage = _charger("remplir_cache_pyodide")
+    return remplissage
+
+
+def test_remplissage_supprime_un_fichier_d_empreinte_differente(tmp_path):
+    import io
+    module = _remplissage()
+    ouverts = []
+
+    def faux_reseau(url, timeout):
+        ouverts.append(url)
+        return io.BytesIO(b"contenu falsifie")
+    problemes = module.remplir(tmp_path / "cache", ouvrir=faux_reseau)
+    assert len(problemes) == 5 and not list((tmp_path / "cache").iterdir())
+    assert all(u.startswith("https://cdn.jsdelivr.net/npm/pyodide@314.0.3/") for u in ouverts)
+
+
+# ==========================================================================
+# Lot W2 : serveur local
+# ==========================================================================
+
+
+def test_serveur_local_types_mime_sans_en_tete_de_securite(site):
+    import threading
+    import urllib.request
+    serveur_local = _charger("serveur_local")
+    serveur = serveur_local.creer_serveur(site, 0)
+    assert serveur.server_address[0] == "127.0.0.1"
+    fil = threading.Thread(target=serveur.serve_forever, daemon=True)
+    fil.start()
+    try:
+        base = f"http://127.0.0.1:{serveur.server_address[1]}/"
+        types = {}
+        for nom in ("index.html", "moteur.mjs", "app.js", "paquet.zip", "exemple_balance.csv"):
+            with urllib.request.urlopen(base + nom, timeout=10) as r:
+                types[nom] = r.headers["Content-Type"]
+                assert "Content-Security-Policy" not in r.headers        # la CSP testée est celle de la balise
+        assert types["moteur.mjs"].startswith("text/javascript") and types["paquet.zip"] == "application/zip"
+    finally:
+        serveur.shutdown()
+        serveur.server_close()

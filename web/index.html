@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<!-- Politique de sécurité : GitHub Pages n'envoie pas d'en-têtes personnalisés, elle est donc ici.
+     Tout vient du site lui-même ('self') ; 'wasm-unsafe-eval' permet à Pyodide de compiler son
+     WebAssembly (sans autoriser eval) ; aucun domaine externe, aucune connexion vers l'extérieur. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Analyse financière d'une balance</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="evitement" href="#contenu">Aller au contenu</a>
+<header class="entete">
+  <h1>Analyse financière d'une balance comptable</h1>
+  <ul class="mentions" aria-label="À savoir avant d'utiliser la page">
+    <li id="mention-donnees"><strong>Vos données restent dans votre navigateur :</strong> rien n'est envoyé. Le calcul tourne sur votre appareil, avec le même code Python que les tests du projet.</li>
+    <li id="mention-configuration"><strong>Configuration 0.9, pas encore validée sur un corrigé officiel</strong> (plan comptable général historique).</li>
+    <li id="mention-perimetre"><strong>Seuils indicatifs, un seul exercice,</strong> sans référence sectorielle : le diagnostic signale des points d'attention, il ne juge pas l'entreprise.</li>
+  </ul>
+</header>
+
+<nav class="onglets" aria-label="Onglets">
+  <span class="onglet actif" aria-current="page">Analyse</span>
+  <span class="onglet indisponible" title="Prévu au lot W3">Boucle de correction (à venir)</span>
+</nav>
+
+<main id="contenu">
+  <p id="chargement" class="chargement" role="status" aria-live="polite">Chargement du moteur de calcul (Pyodide, environ 6 à 14 Mo la première fois)…</p>
+
+  <section class="commandes" aria-label="Choisir une balance">
+    <div class="choix-fichier">
+      <label for="fichier">Balance au format CSV (séparateur point-virgule, colonnes numero_compte, libelle, debit, credit)</label>
+      <input id="fichier" type="file" accept=".csv,text/csv" disabled>
+    </div>
+    <button id="exemple" type="button" disabled>Analyser la balance d'exemple</button>
+    <button id="telecharger" type="button" disabled>Télécharger le JSON</button>
+  </section>
+
+  <p id="message" class="message" role="status" aria-live="polite"></p>
+  <div id="resultat" class="resultat"></div>
+</main>
+
+<footer class="pied">
+  <p>Page statique, sans serveur, sans traceur et sans appel d'API. La balance d'exemple est fictive.</p>
+</footer>
+</body>
+</html>

@@ -1,5 +1,14 @@
-# Pyodide 314.0.3 : fichiers chargés au démarrage, empreintes SHA-256 publiées par jsDelivr
-# (https://data.jsdelivr.com/v1/packages/npm/pyodide@314.0.3), converties en hexadécimal.
+# Pyodide 314.0.3 : fichiers chargés au démarrage, empreintes SHA-256.
+# Sources de CHAQUE empreinte ci-dessous (les deux concordent pour les 5 fichiers, 28/11/2026) :
+#   1. jsDelivr : API https://data.jsdelivr.com/v1/packages/npm/pyodide@314.0.3 (champ hash,
+#      SHA-256 en base64, converti en hexadécimal) ;
+#   2. registre npm, recoupement : archive https://registry.npmjs.org/pyodide/-/pyodide-314.0.3.tgz,
+#      vérifiée par son dist.integrity
+#      (sha512-sK40My6m8tmBUYtYH9au9rXUeh9x0wfahtHdOlGmJxZDsKBGKtP6KznyFB2+u/klbQTdDionR0uaVd176zVQzQ==)
+#      et son dist.shasum (93adf504158a7ffe52170b78b0659e0537dfff69) ; chaque fichier lu
+#      dans package/ de l'archive, sans extraction, puis haché en SHA-256.
+#   Limite : jsDelivr sert les paquets npm ; les deux sources ne sont donc pas totalement
+#   indépendantes. L'archive de la version publiée sur le GitHub de Pyodide n'a pas été recoupée.
 # Le workflow de déploiement (lot W4) vérifie chaque fichier téléchargé contre cette liste.
 # Format de sha256sum -c : <empreinte>  <fichier>. Tailles en octets :
 #   pyodide.mjs : 17880

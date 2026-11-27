@@ -1,0 +1,144 @@
+/* Page d'analyse : lisible sur téléphone, utilisable au clavier, clair ou sombre selon le système. */
+
+:root {
+  --fond: #ffffff;
+  --texte: #1c1f23;
+  --discret: #5a6270;
+  --bordure: #d5d9e0;
+  --surface: #f4f6f9;
+  --accent: #1f5fae;
+  --ok: #1d6b3a;
+  --avertissement: #8a5a00;
+  --bloquant: #a11d2b;
+  --focus: #f0a500;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #15181c;
+    --texte: #e6e9ee;
+    --discret: #a3abb8;
+    --bordure: #3a414b;
+    --surface: #1f242a;
+    --accent: #7fb0ec;
+    --ok: #6fcf8f;
+    --avertissement: #f0c060;
+    --bloquant: #ff8a95;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.evitement {
+  position: absolute;
+  left: -9999px;
+}
+.evitement:focus {
+  left: 1rem;
+  top: 1rem;
+  background: var(--fond);
+  padding: 0.5rem;
+  z-index: 10;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.entete, main, .onglets, .pied {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
+h2 { font-size: 1.15rem; margin: 0; display: inline; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 0; display: inline; }
+
+.mentions {
+  list-style: none;
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+}
+.mentions li + li { margin-top: 0.35rem; }
+
+.onglets {
+  display: flex;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--bordure);
+  margin-bottom: 1rem;
+}
+.onglet { padding: 0.5rem 0.75rem; }
+.onglet.actif { border-bottom: 3px solid var(--accent); font-weight: 600; }
+.onglet.indisponible { color: var(--discret); }
+
+.chargement { padding: 0.5rem 0.75rem; background: var(--surface); }
+.chargement.pret { color: var(--ok); }
+.erreur { color: var(--bloquant); }
+.succes { color: var(--ok); }
+
+.commandes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin: 1rem 0;
+}
+.choix-fichier { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 20rem; }
+
+button, input[type="file"] { font: inherit; }
+button {
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--fond);
+  border-radius: 4px;
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+button:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.bandeau { font-weight: 600; padding: 0.5rem 0.75rem; border-left: 4px solid currentColor; }
+.statut-ok { color: var(--ok); }
+.statut-avertissements { color: var(--avertissement); }
+.statut-bloquant { color: var(--bloquant); }
+.attention { color: var(--avertissement); }
+.avertissement { font-style: italic; color: var(--discret); }
+.discret { color: var(--discret); font-size: 0.85rem; overflow-wrap: anywhere; }
+
+details.section {
+  border: 1px solid var(--bordure);
+  border-radius: 4px;
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+}
+details.sous-section { margin: 0.5rem 0 0.5rem 0.75rem; }
+summary { cursor: pointer; padding: 0.35rem 0; }
+
+.defilement { overflow-x: auto; margin: 0.5rem 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+th, td { border-bottom: 1px solid var(--bordure); padding: 0.3rem 0.5rem; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.nombre { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.pied { color: var(--discret); font-size: 0.85rem; margin-top: 2rem; padding-bottom: 2rem; }
+
+@media (max-width: 40rem) {
+  h1 { font-size: 1.25rem; }
+  .commandes { flex-direction: column; align-items: stretch; }
+  .choix-fichier { flex: none; }
+  table { font-size: 0.85rem; }
+}
