@@ -347,9 +347,10 @@ def test_identifiant_stable_d_un_essai_a_l_autre_apres_ventilation(tmp_path):
 # ==========================================================================
 
 
-def test_version_format_1_1(tmp_path):
+def test_version_format_1_2(tmp_path):
+    # Passé de 1.1 à 1.2 à l'étape 3, lot E (validé) : bilan, ratios et diagnostic dans la sortie.
     r = analyser(ecrire_csv(tmp_path / "b.csv", PETITE_BALANCE), CHEMIN_CONFIG, DATE)
-    assert r["meta"]["version_format"] == "1.1"
+    assert r["meta"]["version_format"] == "1.2"
 
 
 def test_anomalie_json_cles_dans_l_ordre(tmp_path):

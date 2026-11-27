@@ -73,7 +73,8 @@ def test_cas_1_petite_balance_statut_ok(tmp_path):
     assert r["sig"]["excedent_brut_exploitation"]["montant"] == "17700.00"
     assert r["caf"]["soustractive"]["montant"] == "14500.00"
     assert r["caf"]["additive"]["montant"] == "14500.00"
-    assert [c["statut"] for c in r["controles_croises"]] == ["conforme", "conforme"]
+    # JSON 1.2 (validé) : 3 contrôles croisés. Trésorerie nette : FR 22 300 − BFR 0 = 512 22 300.
+    assert [c["statut"] for c in r["controles_croises"]] == ["conforme", "conforme", "conforme"]
     assert r["equilibre"]["total_debit"] == r["equilibre"]["total_credit"] == "148500.00"
     assert r["cloture"] == {"execute": True, "etat": "normale"}
 
@@ -96,7 +97,7 @@ def test_cas_3_balance_desequilibree(tmp_path):
     assert codes(r) == ["BALANCE_DESEQUILIBREE"]
     assert (r["equilibre"]["equilibree"], r["equilibre"]["ecart"]) == (False, "-0.02")
     assert r["sig"] is None and r["caf"] is None
-    assert [c["statut"] for c in r["controles_croises"]] == ["non_concluant", "non_concluant"]
+    assert [c["statut"] for c in r["controles_croises"]] == ["non_concluant"] * 3      # JSON 1.2 : 3 contrôles
 
 
 def test_cas_3_bis_ecart_d_un_centime_reste_ok(tmp_path):
@@ -111,7 +112,7 @@ def test_cas_4_balance_partielle(tmp_path):
     assert codes(r) == ["MONTANT_ILLISIBLE"]
     assert (r["equilibre"]["partiel"], r["equilibre"]["lignes_exclues"]) == (True, 1)
     assert r["sig"] is None and r["caf"] is None
-    assert [c["statut"] for c in r["controles_croises"]] == ["non_execute", "non_execute"]
+    assert [c["statut"] for c in r["controles_croises"]] == ["non_execute"] * 3        # JSON 1.2 : 3 contrôles
 
 
 def test_cas_5_fichier_illisible(tmp_path):
@@ -121,7 +122,7 @@ def test_cas_5_fichier_illisible(tmp_path):
     assert (r["meta"]["sha256"], r["meta"]["encodage"]) == (None, None)
     assert r["equilibre"] is None and r["cloture"] is None
     assert r["sig"] is None and r["caf"] is None
-    assert [c["statut"] for c in r["controles_croises"]] == ["non_execute", "non_execute"]
+    assert [c["statut"] for c in r["controles_croises"]] == ["non_execute"] * 3        # JSON 1.2 : 3 contrôles
 
 
 # ==========================================================================
@@ -131,8 +132,9 @@ def test_cas_5_fichier_illisible(tmp_path):
 
 def test_structure_des_cles_dans_l_ordre(tmp_path):
     r = resultat(tmp_path, PETITE_BALANCE)
-    assert list(r) == [
-        "meta", "statut_global", "equilibre", "cloture", "sig", "caf", "controles_croises", "anomalies",
+    assert list(r) == [                                     # JSON 1.2 (validé) : bilan, ratios, diagnostic
+        "meta", "statut_global", "equilibre", "cloture", "sig", "caf",
+        "bilan_fonctionnel", "ratios", "diagnostic", "controles_croises", "anomalies",
     ]
 
 
@@ -146,11 +148,13 @@ def test_meta_complete(tmp_path):
     version_config = charger_configuration(CONFIG).configuration.version  # lue, pas recopiée
 
     assert r["meta"] == {
-        "version_format": "1.1",
+        "version_format": "1.2",                                                 # JSON 1.2 (validé)
         "version_outil": __version__,
         "referentiel": "PCG_historique",
         "version_configuration": version_config,
         "sha256_configuration": hashlib.sha256(CONFIG.read_bytes()).hexdigest(),  # ajouté (correction 3)
+        "version_diagnostic": "0.1-indicatif",                                   # JSON 1.2 (validé)
+        "sha256_diagnostic": hashlib.sha256((RACINE / "config" / "diagnostic.toml").read_bytes()).hexdigest(),
         "fichier": "balance.csv",
         "sha256": hashlib.sha256(chemin.read_bytes()).hexdigest(),
         "encodage": "utf-8",

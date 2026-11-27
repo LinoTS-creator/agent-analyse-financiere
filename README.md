@@ -2,10 +2,12 @@
 
 Première brique d'un système multi-agents d'analyse financière : à partir d'une
 **balance comptable après inventaire** (CSV, plan comptable général français),
-elle contrôle la balance, calcule les **soldes intermédiaires de gestion** et la
-**capacité d'autofinancement**, fait des **contrôles croisés**, et produit un
-**JSON stable et documenté** listant montants (avec leur détail par compte) et
-anomalies. Aucun appel à une IA ni à Internet ; bibliothèque standard Python
+elle contrôle la balance, calcule les **soldes intermédiaires de gestion**, la
+**capacité d'autofinancement**, le **bilan fonctionnel**, des **ratios** et un
+**diagnostic** par règles, fait des **contrôles croisés**, et produit un **JSON
+stable et documenté** listant montants (avec leur détail par compte) et
+anomalies. Exemple complet : [docs/exemple_sortie.json](docs/exemple_sortie.json),
+produit à partir de [docs/exemple_balance.csv](docs/exemple_balance.csv). Aucun appel à une IA ni à Internet ; bibliothèque standard Python
 uniquement (pytest pour les tests).
 
 ## Démarrage rapide
@@ -101,6 +103,7 @@ python -m controle_financier balance.csv -o resultat.json
 |---|---|
 | `-o fichier.json` | fichier JSON à écrire (sans `-o` : JSON affiché à l'écran) |
 | `--config chemin.toml` | autre fichier de configuration (par défaut `config/plan_sig.toml`) |
+| `--diagnostic chemin.toml` | autre fichier de règles du diagnostic (par défaut `config/diagnostic.toml`) |
 | `--date 2026-11-25T10:00:00+01:00` | date inscrite dans le résultat (par défaut : maintenant, en UTC) |
 
 | Code de sortie | Signification |
@@ -112,6 +115,13 @@ python -m controle_financier balance.csv -o resultat.json
 
 Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
 `ERREUR_INTERNE`, dont le message donne le type et le message de l'exception.
+
+L'exemple de `docs/` se reproduit exactement (un test le vérifie octet pour
+octet) :
+
+```bash
+python -m controle_financier docs/exemple_balance.csv --date 2026-01-15T09:00:00+01:00 -o docs/exemple_sortie.json
+```
 
 ## Format de la balance (CSV)
 
@@ -129,7 +139,8 @@ Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
 
 1. **`charger_configuration(chemin)`** — lit et valide `config/plan_sig.toml` :
    racine en conflit (`CONFIG_CONFLIT_RACINE`), formule incohérente, clé
-   obligatoire absente (`CONFIG_INVALIDE`).
+   obligatoire absente (`CONFIG_INVALIDE`). **`charger_regles(chemin)`** lit et
+   valide `config/diagnostic.toml` (`CONFIG_INVALIDE` s'il est invalide).
 2. **`lire_balance(fichier)`** — fichier illisible ou vide, colonnes manquantes
    ou en double, numéros de compte, montants illisibles ou négatifs, lignes
    incomplètes, comptes en double, lignes à zéro.
@@ -145,21 +156,27 @@ Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
 7. **`controler_soldes_anormaux(balance, configuration)`** — `SOLDE_ANORMAL`
    (avertissement) : compte de classe 6 créditeur ou de classe 7 débiteur, sauf
    les 8 exceptions de la configuration (603, 609, 619, 629, 6989, 699, 709, 713).
-8. **`classer_comptes_bilan(balance, configuration)`** (étape 3, lot A) —
-   rattache chaque compte des classes 1 à 5 à un poste du bilan fonctionnel ;
-   `COMPTE_BILAN_NON_CLASSE` (bloquante) ou `COMPTE_BILAN_NON_CLASSE_SOLDE_NUL`
-   (information) pour un compte sans racine. Voir « Bilan fonctionnel ».
+8. **`calculer_bilan_fonctionnel(...)`** (étape 3) — rattache chaque compte des
+   classes 1 à 5 à un poste ; `COMPTE_BILAN_NON_CLASSE` (bloquante) ou
+   `COMPTE_BILAN_NON_CLASSE_SOLDE_NUL` (information) pour un compte sans racine,
+   `BILAN_NON_CONFIGURE` (information) sans section `[bilan]` ; puis masses, FR,
+   BFR, trésorerie nette. Voir « Bilan fonctionnel ».
 9. **`controles_croises(...)`** — deux calculs indépendants doivent concorder :
 
    | Contrôle | attendu | obtenu |
    |---|---|---|
    | `resultat_net` | produits (classe 7) − charges (classe 6), calculés sur la balance | résultat net des SIG (code lu dans `[regles] sig_resultat_net`) |
    | `caf` | **CAF soustractive** | **CAF additive** |
+   | `tresorerie_nette` | trésorerie active − trésorerie passive | FR − BFR |
 
    `statut` : `conforme` ; `non_conforme` (anomalie bloquante
    `ECART_CONTROLE_CROISE`) ; `non_concluant` (une anomalie bloquante existe
    déjà, `conforme` = null) ; `non_execute` (balance partielle ou
-   inexploitable : tout à null).
+   inexploitable : tout à null). Pour `tresorerie_nette`, attendu, obtenu et
+   écart valent `null` dès que le bilan n'est pas calculé.
+10. **`calculer_ratios(...)`** — les 12 ratios ; `RATIO_NON_CALCULABLE` et
+    `RATIOS_NON_CONFIGURES` (information).
+11. **`evaluer_diagnostic(...)`** — points d'attention et pistes.
 
 ### États de clôture (`cloture.etat`)
 
@@ -175,12 +192,13 @@ Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
 Les trois codes s'excluent mutuellement. Si la balance est inexploitable ou la
 configuration invalide, `cloture` vaut `null` (contrôle non exécuté).
 
-## Format du JSON de sortie (version_format 1.1)
+## Format du JSON de sortie (version_format 1.2)
 
 ```
-meta              version_format, version_outil, referentiel, version_configuration,
+meta              version_format ("1.2"), version_outil, referentiel, version_configuration,
                   sha256_configuration (empreinte du TOML ; null seulement s'il est
-                  absent ou illisible), fichier, sha256 (empreinte de la balance),
+                  absent ou illisible), version_diagnostic, sha256_diagnostic (empreinte
+                  du fichier de règles), fichier, sha256 (empreinte de la balance),
                   encodage, date_execution
 statut_global     "ok" | "avertissements" | "bloquant"
 equilibre         total_debit, total_credit, ecart, equilibree, nombre_lignes,
@@ -188,18 +206,55 @@ equilibre         total_debit, total_credit, ecart, equilibree, nombre_lignes,
 cloture           execute, etat                         (voir tableau ; null si non exécuté)
 sig               { code_du_sig: { libelle, type, montant, composantes[], comptes[] } }
 caf               { "soustractive": {…}, "additive": {…} }   (même forme que sig)
+bilan_fonctionnel {
+                    resultat_exercice,
+                    masses: { code_masse: { libelle, cote ("actif" | "passif"), montant,
+                              resultat_exercice (ressources stables seulement, sinon null),
+                              postes: [ { code, libelle, montant,
+                                          comptes: [ { numero_compte, libelle, solde,
+                                                       montant, solde_inverse, ligne } ] } ] } },
+                    fr, bfre, bfrhe, bfr,
+                    tresorerie_nette: { par_fr_moins_bfr, par_tresorerie_active_moins_passive }
+                  }
+ratios            { code_du_ratio: { libelle, unite ("%" | "années" | "jours"), formule,
+                                     numerateur, denominateur, multiplicateur, valeur } }
+                  (valeur null si le dénominateur est ≤ 0)
+diagnostic        { perimetre ("un_seul_exercice"), reference_sectorielle (null),
+                    avertissement, version_diagnostic, sha256_regles,
+                    points_attention: [ { regle, libelle, solidite,
+                                          conditions: [ { indicateur, valeur, operateur,
+                                                          seuil, unite } ],
+                                          constat, piste } ],
+                    regles_non_evaluees: [ { regle, indicateurs[], motif } ] }
 controles_croises [ { code, libelle, statut, attendu, obtenu, ecart, conforme } ]
+                  (3 entrées : resultat_net, caf, tresorerie_nette)
 anomalies         [ { identifiant, code, gravite, compte, attendu, obtenu, ecart, ligne,
                       message, champ, action_suggeree } ]
 ```
+
+**Nouveautés de la version 1.2** (étape 3, lot E) :
+
+- clés `bilan_fonctionnel`, `ratios` et `diagnostic`, avec le détail par poste
+  et par compte ; `meta.version_diagnostic` et `meta.sha256_diagnostic` ;
+- troisième contrôle croisé `tresorerie_nette` ;
+- **`sig`, `caf`, `bilan_fonctionnel`, `ratios` et `diagnostic` valent `null`
+  dès qu'une anomalie est bloquante** ;
+- `bilan_fonctionnel` vaut aussi `null` sans section `[bilan]` ou sur une
+  balance partielle ; `ratios` sans section `[ratios]` ; `diagnostic` si le
+  bilan ou les ratios ne sont pas calculés ;
+- tous les montants et valeurs sont du texte à 2 décimales (`"-4200.00"`),
+  arrondis seulement ici (`ROUND_HALF_UP`) ;
+- la boucle de correction ne déclare un **succès** que si **tous** les
+  contrôles croisés sont conformes (`est_succes`).
 
 **Nouveautés de la version 1.1** (étape 2, lot 1) :
 
 - `identifiant` : `code:compte:champ` (`-` si absent), **indépendant du numéro de
   ligne** (qui change quand une ventilation insère des lignes) ; en cas de
   doublon de base, suffixe `#2`, `#3`… dans l'ordre de production.
-- `champ` : colonne (`debit`, `credit`, nom de colonne d'en-tête) ou contrôle
-  croisé (`resultat_net`, `caf`) concerné, sinon `null`.
+- `champ` : colonne (`debit`, `credit`, nom de colonne d'en-tête), contrôle
+  croisé (`resultat_net`, `caf`, `tresorerie_nette`) ou ratio
+  (`RATIO_NON_CALCULABLE`) concerné, sinon `null`.
 - `action_suggeree` : calculée par Python (`actions.py`), jamais par une IA :
 
   ```
@@ -230,7 +285,8 @@ anomalies         [ { identifiant, code, gravite, compte, attendu, obtenu, ecart
     `COMPTE_EN_DOUBLE` sont en `VERIFIER_SAISIE` (c'est une donnée à vérifier),
     avec `correction_par_agent_autorisee = false` (un humain vérifie, pas un agent).
 
-- **`sig` et `caf` valent `null` dès qu'une anomalie est bloquante.**
+- **`sig` et `caf` valent `null` dès qu'une anomalie est bloquante** (en 1.2, le
+  bilan, les ratios et le diagnostic aussi).
 - `type` d'un SIG : `sig_pcg` (ligne du tableau du PCG) ou `sous_total`
   (résultat financier, ajouté pour la lisibilité).
 - `composantes[]` : `element` (rubrique ou SIG), `signe` (`+`/`-`), `montant`.
@@ -275,12 +331,9 @@ facultative : sans elle, les comptes de bilan ne sont pas classés.
 
 ## Bilan fonctionnel, ratios et diagnostic (étape 3)
 
-Plan validé, réalisé par lots. **Lots A à D faits** : rattachement et
-classement des comptes de bilan, calcul du bilan fonctionnel et contrôle croisé
-de la trésorerie nette, ratios, diagnostic. Reste le lot E (JSON 1.2 : le bilan,
-les ratios, le diagnostic, `BILAN_NON_CONFIGURE`, `RATIO_NON_CALCULABLE`,
-`RATIOS_NON_CONFIGURES` et le troisième contrôle croisé apparaîtront alors dans
-la sortie).
+Plan validé, réalisé en cinq lots, **tous faits** : rattachement et classement
+des comptes de bilan (A), calcul du bilan fonctionnel et contrôle croisé de la
+trésorerie nette (B), ratios (C), diagnostic (D), intégration au JSON 1.2 (E).
 
 ### Rattachement des comptes de bilan (lot A) — `bilan.py`, section `[bilan]`
 
@@ -501,7 +554,7 @@ vaut `null`). Aucune IA : chaque règle compare des indicateurs à des seuils
 Sur l'exemple du plan, aucune règle ne se déclenche et aucune n'est laissée
 non évaluée.
 
-### Décisions validées pour les lots suivants
+### Autres décisions de conception validées
 
 - **Taux de marge commerciale** = marge commerciale ÷ ventes de marchandises :
   c'est, au sens commercial, un **« taux de marque »** (le « taux de marge »
@@ -893,6 +946,16 @@ autant qu'un vrai agent, et pas plus :
 
 - Les **comptes de bilan** (classes 1 à 5) sont rattachés au bilan fonctionnel
   (étape 3, lot A), mais leur **sens normal** n'est pas contrôlé.
+- **Diagnostic sur un seul exercice**, sans comparaison N / N−1 ni référence
+  sectorielle : les seuils sont des repères indicatifs, certains très
+  dépendants du secteur (marqués `fragile`).
+- **Délais et rotations approchés** : un seul taux de TVA (20 %), 360 jours,
+  soldes de clôture (un solde de fin d'exercice n'est pas une moyenne) ; les
+  effets escomptés non échus et les ventes exonérées ne sont pas visibles.
+- La balance ne dit pas si les **comptes courants d'associés (455)** sont
+  bloqués : ils restent au passif hors exploitation.
+- La **boucle de correction** utilise toujours `config/diagnostic.toml` :
+  l'option `--diagnostic` n'existe que pour la commande d'analyse.
 - Pas de comptes consolidés ni de normes IFRS ; pas encore de « SIG retraités »
   (ex. reclassement du 621).
 - Pas encore de configuration **ANC 2022-06** (exercices ouverts depuis le

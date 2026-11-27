@@ -1,11 +1,14 @@
 """Assemblage du résultat JSON et commande en ligne.
 
 Ordre d'exécution :
-  lire_balance → controler_equilibre → controler_cloture → calculer_sig
-  → calculer_caf → controler_soldes_anormaux → controles_croises
+  charger_configuration, charger_regles → lire_balance → controler_equilibre
+  → controler_cloture → calculer_sig → calculer_caf → controler_soldes_anormaux
+  → calculer_bilan_fonctionnel → controles_croises (résultat net, CAF, trésorerie nette)
+  → calculer_ratios → evaluer_diagnostic
 
-Règles de sortie :
-- dès qu'il existe une anomalie bloquante, « sig » et « caf » valent null ;
+Règles de sortie (version_format 1.2) :
+- dès qu'il existe une anomalie bloquante, « sig », « caf », « bilan_fonctionnel »,
+  « ratios » et « diagnostic » valent null ;
 - montants écrits avec montant_en_texte ("1234.50") ;
 - anomalies triées par gravité (bloquante, avertissement, information),
   puis par ligne (anomalies sans ligne en premier), puis par code ;
@@ -14,7 +17,7 @@ Règles de sortie :
 - sortie déterministe : même fichier + même configuration + même date
   → même JSON, octet pour octet (la date est un paramètre, jamais lue ici).
 
-Commande : python -m controle_financier balance.csv -o resultat.json
+Commande : python -m controle_financier balance.csv -o resultat.json [--config …] [--diagnostic …]
 Codes de sortie : 0 = ok, 1 = avertissements, 2 = bloquant.
 """
 
@@ -28,17 +31,19 @@ from pathlib import Path
 from controle_financier import __version__
 from controle_financier.actions import action_suggeree
 from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, identifiants_stables, statut_global
-from controle_financier.bilan import classer_comptes_bilan
+from controle_financier.bilan import BilanFonctionnel, calculer_bilan_fonctionnel
 from controle_financier.balance import controler_equilibre, lire_balance
 from controle_financier.caf import calculer_caf
 from controle_financier.cloture import controler_cloture
 from controle_financier.configuration import charger_configuration
-from controle_financier.controles import ResultatControle, controles_croises
+from controle_financier.controles import LIBELLE_TRESORERIE_NETTE, ResultatControle, controle_tresorerie_nette, controles_croises
+from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT, charger_regles, evaluer_diagnostic
+from controle_financier.ratios import ResultatRatios, calculer_ratios
 from controle_financier.montants import montant_en_texte
 from controle_financier.sig import MontantSIG, calculer_sig
 from controle_financier.soldes import controler_soldes_anormaux
 
-VERSION_FORMAT = "1.1"   # 1.1 : identifiant stable, champ et action_suggeree sur chaque anomalie
+VERSION_FORMAT = "1.2"   # 1.1 : identifiant stable, champ et action_suggeree ; 1.2 : bilan, ratios, diagnostic
 CONFIG_PAR_DEFAUT = Path(__file__).resolve().parents[2] / "config" / "plan_sig.toml"
 CODES_SORTIE = {"ok": 0, "avertissements": 1, "bloquant": 2}
 CODE_ERREUR_OPTIONS = 3   # options de la commande invalides (remplace le code 2 d'argparse)
@@ -77,6 +82,67 @@ def _formule_vers_dict(f: MontantSIG) -> dict:
     }
 
 
+def _texte(m):
+    return None if m is None else montant_en_texte(m)
+
+
+def _bilan_vers_dict(b: BilanFonctionnel) -> dict:
+    return {
+        "resultat_exercice": _texte(b.resultat_exercice),
+        "masses": {
+            code: {
+                "libelle": m.libelle,
+                "cote": m.cote,
+                "montant": _texte(m.montant),
+                "resultat_exercice": _texte(m.resultat_exercice),
+                "postes": [
+                    {
+                        "code": p.code,
+                        "libelle": p.libelle,
+                        "montant": _texte(p.montant),
+                        "comptes": [
+                            {
+                                "numero_compte": c.numero_compte,
+                                "libelle": c.libelle,
+                                "solde": _texte(c.solde),
+                                "montant": _texte(c.montant),
+                                "solde_inverse": c.inverse,
+                                "ligne": c.ligne,
+                            }
+                            for c in p.comptes
+                        ],
+                    }
+                    for p in m.postes
+                ],
+            }
+            for code, m in b.masses.items()
+        },
+        "fr": _texte(b.fr),
+        "bfre": _texte(b.bfre),
+        "bfrhe": _texte(b.bfrhe),
+        "bfr": _texte(b.bfr),
+        "tresorerie_nette": {
+            "par_fr_moins_bfr": _texte(b.tresorerie_nette_fr_bfr),
+            "par_tresorerie_active_moins_passive": _texte(b.tresorerie_nette_tresorerie),
+        },
+    }
+
+
+def _ratios_vers_dict(r: ResultatRatios) -> dict:
+    return {
+        code: {
+            "libelle": x.libelle,
+            "unite": x.unite,
+            "formule": x.formule,
+            "numerateur": _texte(x.numerateur),
+            "denominateur": _texte(x.denominateur),
+            "multiplicateur": _texte(x.multiplicateur),
+            "valeur": _texte(x.valeur),        # arrondie à 2 décimales seulement ici (ROUND_HALF_UP)
+        }
+        for code, x in r.ratios.items()
+    }
+
+
 def _anomalies_vers_json(anomalies: list[Anomalie], configuration) -> list[dict]:
     """Identifiants attribués dans l'ordre de production (déterministe), PUIS tri pour l'affichage.
 
@@ -100,6 +166,8 @@ def _non_executes() -> list[dict]:
         ResultatControle("resultat_net", "Résultat net des SIG = produits (classe 7) − charges (classe 6)",
                          "non_execute", None, None, None, None).vers_dict(),
         ResultatControle("caf", "CAF additive = CAF soustractive", "non_execute", None, None, None, None).vers_dict(),
+        ResultatControle("tresorerie_nette", LIBELLE_TRESORERIE_NETTE,
+                         "non_execute", None, None, None, None).vers_dict(),
     ]
 
 
@@ -109,13 +177,16 @@ def _empreinte(chemin: str | Path) -> str | None:
     return hashlib.sha256(octets).hexdigest() if octets is not None else None
 
 
-def _meta(fichier: Path, date_execution: str, encodage, configuration, chemin_configuration) -> dict:
+def _meta(fichier: Path, date_execution: str, encodage, configuration, chemin_configuration,
+          regles, chemin_diagnostic) -> dict:
     return {
         "version_format": VERSION_FORMAT,
         "version_outil": __version__,
         "referentiel": configuration.referentiel if configuration else None,
         "version_configuration": configuration.version if configuration else None,
         "sha256_configuration": _empreinte(chemin_configuration),
+        "version_diagnostic": regles.version if regles else None,
+        "sha256_diagnostic": _empreinte(chemin_diagnostic),
         "fichier": fichier.name,
         "sha256": _empreinte(fichier),
         "encodage": encodage,
@@ -135,7 +206,8 @@ def _lire_octets(fichier: Path) -> bytes | None:
 # ---------------------------------------------------------------------------
 
 
-def analyser(fichier: str | Path, chemin_configuration: str | Path, date_execution: str) -> dict:
+def analyser(fichier: str | Path, chemin_configuration: str | Path, date_execution: str,
+             chemin_diagnostic: str | Path = DIAGNOSTIC_PAR_DEFAUT) -> dict:
     """Exécute tous les contrôles dans l'ordre et renvoie le résultat (dictionnaire JSON)."""
     fichier = Path(fichier)
     anomalies: list[Anomalie] = []
@@ -144,11 +216,15 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
     anomalies.extend(res_config.anomalies)
     config = res_config.configuration
 
+    res_regles = charger_regles(chemin_diagnostic)
+    anomalies.extend(res_regles.anomalies)
+    regles = res_regles.regles
+
     lecture = lire_balance(fichier)
     anomalies.extend(lecture.anomalies)
     balance = lecture.balance
 
-    equilibre = cloture = sig = caf = None
+    equilibre = cloture = sig = caf = bilan_json = ratios_json = diagnostic_json = None
     controles = _non_executes()
 
     if balance is not None:
@@ -168,11 +244,24 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
             anomalies.extend(res_sig.anomalies)
             res_caf = calculer_caf(balance, config)
             anomalies.extend(controler_soldes_anormaux(balance, config))
-            anomalies.extend(classer_comptes_bilan(balance, config).anomalies)   # comptes de bilan non rattachés
+            bilan = calculer_bilan_fonctionnel(balance, config, res_sig, tuple(anomalies))
+            anomalies.extend(bilan.anomalies)       # comptes de bilan non rattachés, BILAN_NON_CONFIGURE
 
             res_controles = controles_croises(balance, config, res_sig, res_caf, tuple(anomalies))
             anomalies.extend(res_controles.anomalies)
-            controles = [c.vers_dict() for c in res_controles.controles]
+            controle_tn, anomalies_tn = controle_tresorerie_nette(bilan)
+            anomalies.extend(anomalies_tn)
+            controles = [c.vers_dict() for c in (*res_controles.controles, controle_tn)]
+
+            ratios = calculer_ratios(balance, config, res_sig, res_caf, bilan, tuple(anomalies))
+            anomalies.extend(ratios.anomalies)      # RATIO_NON_CALCULABLE, RATIOS_NON_CONFIGURES
+            if regles is not None:
+                diagnostic_json = evaluer_diagnostic(regles, bilan, ratios, tuple(anomalies)).vers_dict()
+
+            if bilan.calcule:
+                bilan_json = _bilan_vers_dict(bilan)
+            if ratios.calcule:
+                ratios_json = _ratios_vers_dict(ratios)
 
             if res_sig.calcule:
                 sig = {code: _formule_vers_dict(s) for code, s in res_sig.sig.items()}
@@ -181,22 +270,28 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
 
     statut = statut_global(anomalies)
     if statut == "bloquant":
-        sig = caf = None   # règle : jamais de SIG ni de CAF dès qu'une anomalie est bloquante
+        # règle : rien de calculé (SIG, CAF, bilan, ratios, diagnostic) dès qu'une anomalie est bloquante
+        sig = caf = bilan_json = ratios_json = diagnostic_json = None
 
     return {
-        "meta": _meta(fichier, date_execution, balance.encodage if balance else None, config, chemin_configuration),
+        "meta": _meta(fichier, date_execution, balance.encodage if balance else None, config, chemin_configuration,
+                      regles, chemin_diagnostic),
         "statut_global": statut,
         "equilibre": equilibre,
         "cloture": cloture,
         "sig": sig,
         "caf": caf,
+        "bilan_fonctionnel": bilan_json,
+        "ratios": ratios_json,
+        "diagnostic": diagnostic_json,
         "controles_croises": controles,
         "anomalies": _anomalies_vers_json(anomalies, config),
     }
 
 
 def resultat_erreur_interne(
-    fichier: str | Path, chemin_configuration: str | Path, date_execution: str, erreur: BaseException
+    fichier: str | Path, chemin_configuration: str | Path, date_execution: str, erreur: BaseException,
+    chemin_diagnostic: str | Path = DIAGNOSTIC_PAR_DEFAUT,
 ) -> dict:
     """Résultat minimal quand une exception imprévue empêche l'analyse.
 
@@ -210,12 +305,15 @@ def resultat_erreur_interne(
         "Aucun résultat n'est fiable. Signalez ce message avec le fichier analysé.",
     )
     return {
-        "meta": _meta(fichier, date_execution, None, None, chemin_configuration),
+        "meta": _meta(fichier, date_execution, None, None, chemin_configuration, None, chemin_diagnostic),
         "statut_global": "bloquant",
         "equilibre": None,
         "cloture": None,
         "sig": None,
         "caf": None,
+        "bilan_fonctionnel": None,
+        "ratios": None,
+        "diagnostic": None,
         "controles_croises": _non_executes(),
         "anomalies": _anomalies_vers_json([anomalie], None),
     }
@@ -245,12 +343,14 @@ class _Parseur(argparse.ArgumentParser):
 def main(argv: list[str] | None = None) -> int:
     parseur = _Parseur(
         prog="python -m controle_financier",
-        description="Contrôle d'une balance comptable : équilibre, clôture, SIG, CAF, contrôles croisés. "
+        description="Contrôle d'une balance comptable : équilibre, clôture, SIG, CAF, bilan fonctionnel, "
+                    "ratios, diagnostic, contrôles croisés. "
                     "Codes de sortie : 0 ok, 1 avertissements, 2 bloquant, 3 erreur d'options.",
     )
     parseur.add_argument("balance", help="fichier CSV de la balance (séparateur point-virgule)")
     parseur.add_argument("-o", "--sortie", help="fichier JSON à écrire (par défaut : sortie standard)")
     parseur.add_argument("--config", default=str(CONFIG_PAR_DEFAUT), help="fichier de configuration TOML")
+    parseur.add_argument("--diagnostic", default=str(DIAGNOSTIC_PAR_DEFAUT), help="fichier des règles du diagnostic (TOML)")
     parseur.add_argument("--date", help="date d'exécution à inscrire (par défaut : maintenant, en UTC)")
     try:
         args = parseur.parse_args(argv)
@@ -261,9 +361,9 @@ def main(argv: list[str] | None = None) -> int:
 
     date = args.date or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     try:
-        resultat = analyser(args.balance, args.config, date)
+        resultat = analyser(args.balance, args.config, date, args.diagnostic)
     except Exception as erreur:  # jamais de traceback : l'erreur devient une anomalie
-        resultat = resultat_erreur_interne(args.balance, args.config, date, erreur)
+        resultat = resultat_erreur_interne(args.balance, args.config, date, erreur, args.diagnostic)
 
     texte = vers_json(resultat)
     if args.sortie:

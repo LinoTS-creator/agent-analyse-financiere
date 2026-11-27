@@ -100,6 +100,13 @@ def test_fichier_reel_valide_douze_regles():
     assert REGLES.sha256 == hashlib.sha256(DIAGNOSTIC_PAR_DEFAUT.read_bytes()).hexdigest()
 
 
+def test_justification_des_delais_cite_l_article_l441_10():
+    for code in ("DELAI_CLIENTS_ELEVE", "DELAI_FOURNISSEURS_ELEVE"):
+        regle = next(r for r in REGLES.regles if r.code == code)
+        assert "article L441-10 du Code de commerce" in regle.justification
+        assert mots_interdits(regle.justification) == []
+
+
 def test_regle_fr_exige_fr_negatif_et_bfr_positif():
     regle = next(r for r in REGLES.regles if r.code == "FR_NEGATIF_BFR_POSITIF")
     assert [(c.indicateur, c.operateur, c.seuil) for c in regle.conditions] == [("fr", "<", D("0")), ("bfr", ">", D("0"))]

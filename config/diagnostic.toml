@@ -85,7 +85,7 @@ piste = "Examiner l'EBE et les charges décaissables, ainsi que le financement d
 code = "DELAI_CLIENTS_ELEVE"
 libelle = "Délai de paiement des clients élevé"
 solidite = "moyenne"
-justification = "Repère usuel de 60 jours. Le délai calculé est une moyenne approchée (TVA à 20 %, 360 jours, soldes de clôture), pas le délai de chaque facture."
+justification = "Repère de 60 jours : l'article L441-10 du Code de commerce plafonne le délai convenu pour chaque facture. Le délai calculé ici est une moyenne approchée (TVA à 20 %, 360 jours, soldes de clôture) : il ne permet pas de vérifier ce plafond facture par facture."
 conditions = [{ indicateur = "delai_clients", operateur = ">", seuil = "60" }]
 constat = "Le délai de paiement des clients est de {delai_clients}, au-delà de {seuil_delai_clients} : délai moyen estimé, à vérifier sur les échéances réelles."
 piste = "Comparer avec les conditions de paiement accordées et avec la balance âgée des clients."
@@ -94,7 +94,7 @@ piste = "Comparer avec les conditions de paiement accordées et avec la balance 
 code = "DELAI_FOURNISSEURS_ELEVE"
 libelle = "Délai de paiement des fournisseurs élevé"
 solidite = "moyenne"
-justification = "Repère usuel de 60 jours. Le délai calculé est une moyenne approchée (TVA à 20 %, 360 jours, soldes de clôture), pas le délai de chaque facture."
+justification = "Repère de 60 jours : l'article L441-10 du Code de commerce plafonne le délai convenu pour chaque facture. Le délai calculé ici est une moyenne approchée (TVA à 20 %, 360 jours, soldes de clôture) : il ne permet pas de vérifier ce plafond facture par facture."
 conditions = [{ indicateur = "delai_fournisseurs", operateur = ">", seuil = "60" }]
 constat = "Le délai de paiement des fournisseurs est de {delai_fournisseurs}, au-delà de {seuil_delai_fournisseurs} : délai moyen estimé, à vérifier sur les échéances réelles."
 piste = "Comparer avec les conditions de paiement obtenues et avec l'échéancier des fournisseurs."

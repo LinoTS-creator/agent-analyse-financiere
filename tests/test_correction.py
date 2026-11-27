@@ -664,13 +664,13 @@ def test_description_de_la_justification_demande_une_explication_courte():
 # ==========================================================================
 
 
-def test_succes_quand_plus_aucune_bloquante_et_deux_controles_conformes(tmp_path, source):
+def test_succes_quand_plus_aucune_bloquante_et_tous_les_controles_conformes(tmp_path, source):
     from controle_financier.correction.garde_fous import est_succes
 
     r = evaluer(tmp_path, source, proposition(ventiler_609(), reclasser_600()))
     assert not [a for a in r.controle_apres["anomalies"] if a["gravite"] == "bloquante"]
     assert {c["code"]: c["statut"] for c in r.controle_apres["controles_croises"]} == {
-        "resultat_net": "conforme", "caf": "conforme",
+        "resultat_net": "conforme", "caf": "conforme", "tresorerie_nette": "conforme",   # lot E (validé)
     }
     assert est_succes(r.controle_apres)
 
@@ -692,3 +692,23 @@ def test_sans_bloquante_mais_controle_non_conforme_pas_un_succes(statut):
         {"code": "resultat_net", "statut": "conforme"}, {"code": "caf", "statut": statut},
     ]}
     assert not est_succes(controle)
+
+
+@pytest.mark.parametrize("statut", ["non_conforme", "non_concluant", "non_execute"])
+def test_tresorerie_nette_non_conforme_pas_un_succes(statut):
+    # Étape 3, lot E (validé) : est_succes exige que TOUS les contrôles croisés soient conformes.
+    from controle_financier.correction.garde_fous import est_succes
+
+    controle = {"anomalies": [], "controles_croises": [
+        {"code": "resultat_net", "statut": "conforme"}, {"code": "caf", "statut": "conforme"},
+        {"code": "tresorerie_nette", "statut": statut},
+    ]}
+    assert not est_succes(controle)
+    controle["controles_croises"][2]["statut"] = "conforme"
+    assert est_succes(controle)
+
+
+def test_aucun_controle_croise_pas_un_succes():
+    from controle_financier.correction.garde_fous import est_succes
+
+    assert not est_succes({"anomalies": [], "controles_croises": []})

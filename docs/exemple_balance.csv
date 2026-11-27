@@ -1,0 +1,59 @@
+numero_compte;libelle;debit;credit
+607;Achats de marchandises;40000;0
+6037;Variation stocks marchandises;2000;0
+6097;RRR obtenus sur marchandises;0;1000
+601;Achats de matières premières;15000;0
+6031;Variation stocks matières premières;0;500
+606;Achats non stockés;3000;0
+613;Locations;6000;0
+622;Honoraires;2500;0
+635;Autres impôts et taxes;1800;0
+641;Rémunérations du personnel;30000;0
+645;Charges de sécurité sociale;12000;0
+6811;Dotations aux amortissements;5000;0
+651;Redevances;400;0
+661;Charges d'intérêts;1200;0
+671;Charges exceptionnelles sur opérations de gestion;300;0
+675;VNC des éléments d'actif cédés;4000;0
+695;Impôts sur les bénéfices;3000;0
+707;Ventes de marchandises;0;70000
+701;Ventes de produits finis;0;55000
+7135;Variation stocks de produits;0;1500
+740;Subventions d'exploitation;0;2000
+781;Reprises d'exploitation;0;800
+791;Transferts de charges d'exploitation;0;600
+758;Produits divers de gestion courante;0;200
+762;Produits des autres immobilisations financières;0;900
+775;Produits des cessions d'éléments d'actif;0;5000
+777;Quote-part des subventions d'investissement;0;1000
+211;Terrains;20000;0
+2154;Matériel industriel;50000;0
+2815;Amortissements du matériel;0;15000
+275;Dépôts et cautionnements;1000;0
+101;Capital;0;40000
+1061;Réserve légale;0;4000
+164;Emprunts;0;30000
+1688;Intérêts courus sur emprunts;0;300
+151;Provisions pour risques;0;2000
+37;Stock de marchandises;9000;0
+31;Stock de matières premières;4000;0
+397;Dépréciation des stocks de marchandises;0;500
+411;Clients;18000;0
+491;Dépréciation des comptes clients;0;1000
+4191;Avances reçues des clients;0;600
+401;Fournisseurs;0;12000
+404;Fournisseurs d'immobilisations;0;3000
+409;Fournisseurs débiteurs;400;0
+421;Personnel, rémunérations dues;0;2500
+431;Sécurité sociale;0;1800
+44566;TVA déductible sur biens et services;1200;0
+44571;TVA collectée;0;3500
+444;État, impôt sur les bénéfices;0;900
+486;Charges constatées d'avance;700;0
+462;Créances sur cessions d'immobilisations;2000;0
+455;Associés, comptes courants;0;5000
+503;Valeurs mobilières de placement;3000;0
+5121;Banque A;28300;0
+5122;Banque B (découvert);0;1500
+519;Concours bancaires courants;0;2000
+53;Caisse;300;0
