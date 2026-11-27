@@ -275,9 +275,11 @@ facultative : sans elle, les comptes de bilan ne sont pas classés.
 
 ## Bilan fonctionnel, ratios et diagnostic (étape 3)
 
-Plan validé, réalisé par lots. **Lot A fait** : rattachement et classement des
-comptes de bilan. Lots B (calcul du bilan et contrôle croisé de la trésorerie),
-C (ratios), D (diagnostic) et E (JSON 1.2) restent à faire.
+Plan validé, réalisé par lots. **Lots A et B faits** : rattachement et
+classement des comptes de bilan, puis calcul du bilan fonctionnel et contrôle
+croisé de la trésorerie nette. Lots C (ratios), D (diagnostic) et E (JSON 1.2 :
+le bilan, `BILAN_NON_CONFIGURE` et le troisième contrôle croisé apparaîtront
+alors dans la sortie) restent à faire.
 
 ### Rattachement des comptes de bilan (lot A) — `bilan.py`, section `[bilan]`
 
@@ -326,6 +328,46 @@ Choix de rattachement à connaître :
 - **Comptes 12x** avec un solde : capitaux propres. C'est le résultat d'un
   exercice précédent en instance d'affectation ; le résultat de l'exercice,
   lui, sera ajouté depuis les SIG (`[bilan] resultat`).
+
+### Calcul du bilan fonctionnel (lot B) — `bilan.calculer_bilan_fonctionnel`
+
+```
+masse = somme de ses postes (détail par compte conservé)
+ressources stables : + résultat de l'exercice (SIG [bilan] resultat = resultat_net)
+FR    = ressources stables − emplois stables
+BFRE  = actif circulant d'exploitation − passif circulant d'exploitation
+BFRHE = actif circulant hors exploitation − passif circulant hors exploitation
+BFR   = BFRE + BFRHE
+trésorerie nette (1) = FR − BFR                                → « obtenu »
+trésorerie nette (2) = trésorerie active − trésorerie passive  → « attendu »
+```
+
+Le résultat est ajouté car, avant clôture, il n'est pas encore dans le
+compte 12. Exemple calculé à la main (tests) : FR 33 800, BFRE 12 900,
+BFRHE −7 200, BFR 5 700, trésorerie nette 28 100 par les deux méthodes.
+
+**Rien n'est calculé** (tous les montants à `null`, avec une `raison`) si :
+
+| raison | cas | anomalie | contrôle `tresorerie_nette` |
+|---|---|---|---|
+| `bilan_non_configure` | pas de section `[bilan]` | `BILAN_NON_CONFIGURE` (information) | `non_execute` |
+| `balance_partielle` | lignes exclues à la lecture | aucune de plus | `non_execute` |
+| `anomalie_bloquante` | une anomalie bloquante existe (ou un compte de bilan non rattaché) | celles déjà levées | `non_concluant` |
+| `resultat_non_calcule` | SIG non calculés | aucune de plus | `non_execute` |
+
+**Contrôle croisé `tresorerie_nette`** (`controles.controle_tresorerie_nette`) :
+tolérance 0,01 € (bornes incluses), écart = obtenu − attendu. Hors tolérance :
+`ECART_CONTROLE_CROISE` (bloquante, `champ = "tresorerie_nette"`). Quand le
+bilan n'est pas calculé, attendu, obtenu et écart valent `null` : sans bilan, il
+n'y a rien à comparer (les deux autres contrôles, eux, gardent leurs montants
+en `non_concluant`).
+
+**Ce que ce contrôle vérifie vraiment.** La balance est équilibrée, donc le
+total des comptes de bilan est égal au résultat (classe 7 − classe 6). Les deux
+trésoreries sont égales si chaque compte de bilan est compté **une seule fois**
+et si le résultat ajouté est bien produits − charges. C'est un contrôle de
+cohérence de la configuration et du code ; il ne dit rien de la santé de
+l'entreprise.
 
 ### Décisions validées pour les lots suivants
 

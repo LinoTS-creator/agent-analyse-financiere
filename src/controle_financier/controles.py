@@ -18,6 +18,16 @@ Statut de chaque contrôle :
   (conforme = null, pas d'ECART_CONTROLE_CROISE) ; attendu/obtenu/écart
   restent donnés pour le diagnostic ;
 - « non_execute » : SIG ou CAF non calculés (balance partielle) : tout à null.
+
+3. Trésorerie nette (étape 3, lot B) — controle_tresorerie_nette
+   attendu = trésorerie active − trésorerie passive ; obtenu = FR − BFR.
+   La balance étant équilibrée, les deux sont égales si chaque compte de bilan est
+   compté une seule fois et si le résultat ajouté aux ressources stables est bien
+   produits − charges. C'est un contrôle de la configuration et du code, il ne dit
+   rien de la santé de l'entreprise.
+   Si le bilan n'est pas calculé : « non_concluant » (anomalie bloquante) ou
+   « non_execute » (balance partielle, bilan non configuré, résultat non calculé),
+   avec attendu, obtenu et écart à null : sans bilan, il n'y a rien à comparer.
 """
 
 from dataclasses import dataclass
@@ -25,6 +35,7 @@ from decimal import Decimal
 
 from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie
 from controle_financier.balance import Balance
+from controle_financier.bilan import BilanFonctionnel
 from controle_financier.caf import ResultatCAF
 from controle_financier.configuration import Configuration
 from controle_financier.montants import ecart, ecart_acceptable, montant_en_texte
@@ -144,3 +155,23 @@ def controles_croises(
         anomalies.extend(a)
 
     return ResultatControlesCroises(tuple(controles), tuple(anomalies))
+
+
+LIBELLE_TRESORERIE_NETTE = "Trésorerie nette : FR − BFR = trésorerie active − trésorerie passive"
+
+
+def controle_tresorerie_nette(bilan: BilanFonctionnel) -> tuple[ResultatControle, tuple[Anomalie, ...]]:
+    """Contrôle croisé « tresorerie_nette ». Voir la docstring du module (point 3)."""
+    if not bilan.calcule:
+        statut = "non_concluant" if bilan.raison == "anomalie_bloquante" else "non_execute"
+        return ResultatControle("tresorerie_nette", LIBELLE_TRESORERIE_NETTE, statut, None, None, None, None), ()
+    controle, anomalies = _comparer(
+        "tresorerie_nette", LIBELLE_TRESORERIE_NETTE,
+        attendu=bilan.tresorerie_nette_tresorerie,
+        obtenu=bilan.tresorerie_nette_fr_bfr,
+        bloque=False,
+        message_ecart="Un compte de bilan est compté deux fois ou oublié, ou le résultat ajouté aux "
+                      "ressources stables ([bilan] resultat) n'est pas produits − charges : vérifiez la "
+                      "section [bilan] de config/plan_sig.toml.",
+    )
+    return controle, tuple(anomalies)
