@@ -63,13 +63,37 @@ def analyser_texte(nom: str, contenu: bytes, date_execution: str | None = None) 
         shutil.rmtree(dossier, ignore_errors=True)
 
 
+def _modules_de_la_page():
+    if str(Path(__file__).resolve().parent) not in sys.path:      # vue_page.py et vue_demo.py sont à côté
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
 def analyser_pour_la_page(nom: str, contenu, date_execution: str | None = None) -> str:
     """Pour la page : {"json": texte JSON de l'analyse (à télécharger), "vue": blocs à afficher}."""
     import json
 
-    if str(Path(__file__).resolve().parent) not in sys.path:      # vue_page.py est à côté de ce fichier
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    _modules_de_la_page()
     from vue_page import vue
 
     texte = analyser_texte(nom, contenu, date_execution)
     return json.dumps({"json": texte, "vue": vue(json.loads(texte))}, ensure_ascii=False)
+
+
+def vue_demo_texte(texte_deroule: str) -> str:
+    """Onglet Boucle : texte JSON d'un déroulé (site/demos/<nom>.json) → texte JSON des étapes."""
+    import json
+
+    _modules_de_la_page()
+    from vue_demo import vue_demo
+
+    return json.dumps(vue_demo(json.loads(texte_deroule)), ensure_ascii=False)
+
+
+def verifier_demo_texte(texte_deroule: str, simulation: str = "aucune") -> str:
+    """Onglet Boucle : vérifie le journal enregistré (ou une version modifiée) avec verifier_journal."""
+    import json
+
+    _modules_de_la_page()
+    from vue_demo import verifier
+
+    return json.dumps(verifier(json.loads(texte_deroule), simulation), ensure_ascii=False)

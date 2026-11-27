@@ -23,14 +23,15 @@
   </ul>
 </header>
 
-<nav class="onglets" aria-label="Onglets">
-  <span class="onglet actif" aria-current="page">Analyse</span>
-  <span class="onglet indisponible" title="Prévu au lot W3">Boucle de correction (à venir)</span>
-</nav>
+<div class="onglets" role="tablist" aria-label="Onglets">
+  <button id="onglet-analyse" class="onglet" type="button" role="tab" aria-selected="true" aria-controls="panneau-analyse">Analyse</button>
+  <button id="onglet-boucle" class="onglet" type="button" role="tab" aria-selected="false" aria-controls="panneau-boucle" tabindex="-1">Boucle de correction</button>
+</div>
 
 <main id="contenu">
   <p id="chargement" class="chargement" role="status" aria-live="polite">Chargement du moteur de calcul (Pyodide, environ 6 à 14 Mo la première fois)…</p>
 
+  <section id="panneau-analyse" role="tabpanel" aria-labelledby="onglet-analyse">
   <section class="commandes" aria-label="Choisir une balance">
     <div class="choix-fichier">
       <label for="fichier">Balance au format CSV (séparateur point-virgule, colonnes numero_compte, libelle, debit, credit)</label>
@@ -42,6 +43,49 @@
 
   <p id="message" class="message" role="status" aria-live="polite"></p>
   <div id="resultat" class="resultat"></div>
+  </section>
+
+  <section id="panneau-boucle" role="tabpanel" aria-labelledby="onglet-boucle" hidden>
+    <p id="bandeau-boucle" class="bandeau-demo"><strong>Exécutions enregistrées avec un agent scripté (réponses écrites à l'avance). Aucune IA en direct.</strong></p>
+    <p class="explication">La boucle de correction fait proposer des corrections par des agents, puis Python les valide sur une copie de la balance, avec les garde-fous G1 à G9. Ces trois démonstrations ont été enregistrées avec un agent scripté et se rejouent à l'identique depuis leur journal.</p>
+
+    <div class="commandes">
+      <div class="choix-fichier">
+        <label for="choix-demo">Démonstration</label>
+        <select id="choix-demo" disabled>
+          <option value="succes">Succès : ventilation du 609 et reclassement du 600 acceptés</option>
+          <option value="escalade">Escalade : preuve inventée, refusée trois fois</option>
+          <option value="libelle_piege">Libellé piégé : instruction cachée dans un libellé, refusée</option>
+        </select>
+      </div>
+    </div>
+
+    <nav class="navigation" aria-label="Étapes de la démonstration">
+      <button id="precedent" type="button" disabled>Précédent</button>
+      <p id="position" class="position" role="status" aria-live="polite"></p>
+      <button id="suivant" type="button" disabled>Suivant</button>
+    </nav>
+    <div id="etape" class="etape" tabindex="-1"></div>
+
+    <section class="verification" aria-labelledby="titre-verification">
+      <h2 id="titre-verification">Vérifier le journal de cette démonstration</h2>
+      <p class="explication">La vérification tourne dans votre navigateur, avec la fonction <code>verifier_journal</code> du projet : chaîne des empreintes, fin du journal et ancrage externe. Pour voir une fraude détectée, choisissez une modification simulée.</p>
+      <div class="commandes">
+        <div class="choix-fichier">
+          <label for="simulation">Journal à vérifier</label>
+          <select id="simulation" disabled>
+            <option value="aucune">Journal tel qu'enregistré</option>
+            <option value="evenement_modifie">Simuler : un événement modifié (décision des garde-fous changée)</option>
+            <option value="objet_modifie">Simuler : un objet stocké modifié (réponse d'un agent changée)</option>
+            <option value="fin_coupee">Simuler : la fin du journal coupée</option>
+            <option value="falsification_recalculee">Simuler : un événement modifié, toutes les empreintes recalculées</option>
+          </select>
+        </div>
+        <button id="verifier" type="button" disabled>Vérifier le journal</button>
+      </div>
+      <div id="resultat-verification" role="status" aria-live="polite"></div>
+    </section>
+  </section>
 </main>
 
 <footer class="pied">

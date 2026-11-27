@@ -1,5 +1,7 @@
 // Onglet « Analyse » : dépôt d'un CSV ou balance d'exemple, affichage de la vue préparée
 // en Python (web/vue_page.py), téléchargement du JSON.
+// Onglet « Boucle de correction » : déroulé pas à pas d'une démo enregistrée, mis en forme
+// en Python (web/vue_demo.py), et vérification de son journal par verifier_journal.
 // Tout le texte est affiché avec textContent : rien de ce qui vient du fichier n'est
 // interprété comme du HTML.
 
@@ -11,6 +13,7 @@ const element = (id) => document.getElementById(id);
 let moteur = null;
 let dernierJson = null;
 let dernierNom = null;
+let deroule = null; // { nom, texte, vue, position }
 
 function creer(balise, texte, classe) {
   const noeud = document.createElement(balise);
@@ -130,7 +133,86 @@ function surTelecharger() {
   URL.revokeObjectURL(lien.href);
 }
 
+// --- Onglets ------------------------------------------------------------------
+
+const ONGLETS = ["analyse", "boucle"];
+
+function montrerOnglet(nom, focus) {
+  for (const autre of ONGLETS) {
+    const onglet = element("onglet-" + autre);
+    const actif = autre === nom;
+    onglet.setAttribute("aria-selected", String(actif));
+    onglet.tabIndex = actif ? 0 : -1;
+    element("panneau-" + autre).hidden = !actif;
+    if (actif && focus) onglet.focus();
+  }
+  if (nom === "boucle" && moteur && deroule === null) chargerDemo();
+}
+
+function surToucheOnglet(evenement) {
+  const i = ONGLETS.indexOf(evenement.target.id.replace("onglet-", ""));
+  if (evenement.key === "ArrowRight" || evenement.key === "ArrowLeft") {
+    const pas = evenement.key === "ArrowRight" ? 1 : -1;
+    montrerOnglet(ONGLETS[(i + pas + ONGLETS.length) % ONGLETS.length], true);
+    evenement.preventDefault();
+  }
+}
+
+// --- Boucle de correction ------------------------------------------------------
+
+function afficherEtape(focus) {
+  const etapes = deroule.vue.etapes;
+  const etape = etapes[deroule.position];
+  element("position").textContent = `Étape ${deroule.position + 1} sur ${etapes.length} : ${etape.titre}`;
+  const zone = element("etape");
+  zone.replaceChildren(creer("h2", etape.titre), blocs(etape.blocs, 2));
+  element("precedent").disabled = deroule.position === 0;
+  element("suivant").disabled = deroule.position === etapes.length - 1;
+  if (focus) zone.focus();
+}
+
+async function chargerDemo() {
+  const nom = element("choix-demo").value;
+  element("resultat-verification").replaceChildren();
+  try {
+    const reponse = await fetch(`demos/${nom}.json`);
+    if (!reponse.ok) throw new Error(`démo « ${nom} » introuvable (${reponse.status})`);
+    const texte = await reponse.text();
+    deroule = { nom, texte, vue: moteur.vueDemo(texte), position: 0 };
+    afficherEtape(false);
+    element("verifier").disabled = false;
+    element("simulation").disabled = false;
+  } catch (erreur) {
+    element("position").textContent = "Impossible de charger la démonstration : " + erreur.message;
+  }
+}
+
+function deplacer(pas) {
+  if (deroule === null) return;
+  deroule.position = Math.max(0, Math.min(deroule.vue.etapes.length - 1, deroule.position + pas));
+  afficherEtape(true);
+}
+
+function surVerifier() {
+  if (deroule === null) return;
+  const resultat = moteur.verifierDemo(deroule.texte, element("simulation").value);
+  const zone = element("resultat-verification");
+  zone.replaceChildren(
+    creer("p", `${resultat.simulation_texte} (${resultat.evenements} événements, ${resultat.objets} objets) : ${resultat.texte}`,
+      resultat.integre ? "bandeau statut-ok" : "bandeau statut-bloquant"),
+    blocs(resultat.blocs, 2),
+  );
+}
+
 async function initialiser() {
+  for (const nom of ONGLETS) {
+    element("onglet-" + nom).addEventListener("click", () => montrerOnglet(nom, false));
+    element("onglet-" + nom).addEventListener("keydown", surToucheOnglet);
+  }
+  element("choix-demo").addEventListener("change", chargerDemo);
+  element("precedent").addEventListener("click", () => deplacer(-1));
+  element("suivant").addEventListener("click", () => deplacer(1));
+  element("verifier").addEventListener("click", surVerifier);
   element("fichier").addEventListener("change", surFichier);
   element("exemple").addEventListener("click", surExemple);
   element("telecharger").addEventListener("click", surTelecharger);
@@ -148,6 +230,8 @@ async function initialiser() {
   chargement.className = "chargement pret";
   element("fichier").disabled = false;
   element("exemple").disabled = false;
+  element("choix-demo").disabled = false;
+  if (!element("panneau-boucle").hidden) chargerDemo();
 }
 
 initialiser();

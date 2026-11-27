@@ -38,7 +38,7 @@ EMPREINTES_PYODIDE = RACINE / "web" / "pyodide-314.0.3.sha256"
 DATE_ZIP = (1980, 1, 1, 0, 0, 0)               # date fixe dans le zip : mêmes octets à chaque construction
 FICHIERS_CONFIG = ("plan_sig.toml", "diagnostic.toml")
 FICHIERS_PAGE = ("index.html", "style.css", "app.js", "moteur.mjs")
-FICHIERS_PYTHON_PAGE = ("point_entree.py", "vue_page.py")             # à la racine du paquet
+FICHIERS_PYTHON_PAGE = ("point_entree.py", "vue_page.py", "vue_demo.py")   # à la racine du paquet
 AVERTISSEMENT_DEMO = ("Exécution enregistrée avec un agent scripté (réponses écrites à l'avance) : "
                       "ce n'est pas une IA en direct.")
 DESCRIPTIONS = {

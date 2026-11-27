@@ -21,5 +21,13 @@ export async function demarrer() {
     analyser(nom, octets, date) {
       return JSON.parse(pointEntree.analyser_pour_la_page(nom, octets, date ?? null));
     },
+    // Onglet Boucle : texte du déroulé enregistré → étapes mises en forme par Python.
+    vueDemo(texteDeroule) {
+      return JSON.parse(pointEntree.vue_demo_texte(texteDeroule));
+    },
+    // Vérification du journal enregistré (simulation : « aucune » ou une modification simulée).
+    verifierDemo(texteDeroule, simulation) {
+      return JSON.parse(pointEntree.verifier_demo_texte(texteDeroule, simulation));
+    },
   };
 }
