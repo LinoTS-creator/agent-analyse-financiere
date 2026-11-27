@@ -166,8 +166,8 @@ def simuler_nouvelles_anomalies(monkeypatch, par_essai: dict[int, str]):
     def preparer():
         compteur = {"n": 0}
 
-        def evaluation(source, cfg, donnees, destination, date):
-            r = VRAIE_EVALUATION(source, cfg, donnees, destination, date)
+        def evaluation(source, cfg, donnees, destination, date, *autres):      # *autres : chemin du diagnostic
+            r = VRAIE_EVALUATION(source, cfg, donnees, destination, date, *autres)
             compteur["n"] += 1
             ajout = par_essai.get(compteur["n"])
             if ajout and r.controle_apres is not None:

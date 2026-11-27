@@ -22,6 +22,7 @@ from pathlib import Path
 
 from controle_financier.correction.agents_api import EFFORTS_AUTORISES   # sans le SDK (import tardif)
 from controle_financier.correction.demos import DEMOS
+from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT
 from controle_financier.sortie import CONFIG_PAR_DEFAUT
 
 CODES = {"succes": 0, "escalade": 1, "erreur": 2}
@@ -59,7 +60,7 @@ def _demo(args) -> int:
 
     dossier = Path(args.dossier) if args.dossier else Path(args.travail) / f"demo_{args.demo}"
     try:
-        resultat = lancer_demo(args.demo, dossier, Path(args.config))
+        resultat = lancer_demo(args.demo, dossier, Path(args.config), Path(args.diagnostic))
     except FileExistsError as e:
         print(f"Erreur d'options : {e}", file=sys.stderr)
         return CODE_OPTIONS_OU_CLE
@@ -73,6 +74,8 @@ def main(argv=None) -> int:
     parseur.add_argument("balance", nargs="?")
     parseur.add_argument("-d", "--dossier", help="dossier d'exécution NEUF (démo : défaut <travail>/demo_<nom>)")
     parseur.add_argument("--config", default=str(CONFIG_PAR_DEFAUT))
+    parseur.add_argument("--diagnostic", default=str(DIAGNOSTIC_PAR_DEFAUT),
+                         help="fichier des règles du diagnostic (absent ou invalide : CONFIG_INVALIDE, escalade)")
     parseur.add_argument("--date", help="date inscrite (défaut : maintenant, UTC)")
     parseur.add_argument("--run-id", help="identifiant de l'exécution (défaut : dérivé de la date)")
     parseur.add_argument("--plafond-tokens", type=int, default=200_000)
@@ -126,7 +129,8 @@ def main(argv=None) -> int:
 
     try:
         resultat = corriger(Path(args.balance), Path(args.config), Path(args.dossier), agent,
-                            ParametresBoucle(run_id, date, plafond_tokens=args.plafond_tokens))
+                            ParametresBoucle(run_id, date, plafond_tokens=args.plafond_tokens),
+                            Path(args.diagnostic))
     except KeyboardInterrupt:
         print("Interrompu : le journal de cette exécution est incomplet.", file=sys.stderr)
         return CODES["erreur"]

@@ -3,6 +3,8 @@
 Une fixture automatique fait échouer toute création de client API.
 """
 
+import json
+
 import pytest
 
 from controle_financier.correction import agents_api
@@ -148,3 +150,66 @@ def test_commande_effort_invalide_ou_avec_agent_manuel(tmp_path, capsys):
     assert main(["b.csv", "-d", str(tmp_path / "d"), "--agent", "manuel", "--effort", "low"]) == 3
     assert "ne s'applique qu'à l'agent api" in capsys.readouterr().err
     assert not (tmp_path / "d").exists()
+
+
+# ==========================================================================
+# --diagnostic dans la boucle de correction (même règle que pour l'analyse)
+# ==========================================================================
+
+from pathlib import Path as _Path
+
+from controle_financier.correction.garde_fous import empreinte, verifier_g1_regles
+from controle_financier.correction.journal import lire_journal
+
+REGLES = _Path(__file__).parent.parent / "config" / "diagnostic.toml"
+
+
+def _evenements(dossier):
+    return lire_journal(dossier / "execution" / "journal")
+
+
+def _roles_appeles(dossier):
+    return [e["donnees"]["role"] for e in _evenements(dossier) if e["type"] == "requete_agent"]
+
+
+@pytest.mark.parametrize("cas", ["absent", "invalide"])
+def test_regles_absentes_ou_invalides_config_invalide_et_escalade_sans_correcteur(tmp_path, cas):
+    regles = tmp_path / "regles.toml"
+    if cas == "invalide":
+        regles.write_text(REGLES.read_text(encoding="utf-8").replace('seuil = "60"', 'seuil = "x"'), encoding="utf-8")
+    r = lancer_demo("succes", tmp_path / "d", CONFIG, regles)
+    assert (r.statut, r.raison, r.essais_utilises) == ("escalade", "configuration_invalide", 0)
+    assert r.journal_integre and r.rejeu_identique            # même une escalade se rejoue à l'identique
+    dossier = contenu_dossier_escalade(r)
+    assert "CONFIG_INVALIDE" in {a["code"] for a in dossier["anomalies_restantes"]}
+    assert dossier["resume_factuel"].startswith("Motif de l'escalade : configuration_invalide")
+    assert "correcteur" not in _roles_appeles(tmp_path / "d")  # aucune correction tentée
+
+
+def test_autre_fichier_de_regles_empreinte_dans_meta_et_dans_le_journal(tmp_path):
+    regles = tmp_path / "regles.toml"
+    regles.write_text(REGLES.read_text(encoding="utf-8").replace('seuil = "90"', 'seuil = "95"'), encoding="utf-8")
+    r = lancer_demo("succes", tmp_path / "d", CONFIG, regles)
+    assert r.reussie
+    debut = _evenements(tmp_path / "d")[0]
+    assert debut["donnees"]["diagnostic"] == {"sha256": empreinte(regles)}
+    controle = next(e for e in _evenements(tmp_path / "d") if e["type"] == "controle")
+    objet = tmp_path / "d" / "execution" / "journal" / "objets" / controle["donnees"]["resultat"]["objet"]
+    assert json.loads(objet.read_text(encoding="utf-8"))["meta"]["sha256_diagnostic"] == empreinte(regles)
+
+
+def test_commande_demo_option_diagnostic(tmp_path, capsys):
+    assert main(["--demo", "succes", "-d", str(tmp_path / "d"), "--diagnostic", str(REGLES)]) == 0
+    assert main(["--demo", "succes", "-d", str(tmp_path / "e"), "--diagnostic", str(tmp_path / "absent.toml")]) == 2
+    assert "résultat attendu obtenu : NON" in capsys.readouterr().out
+
+
+def test_g1_refuse_un_fichier_de_regles_modifie_pendant_l_essai(tmp_path):
+    regles = tmp_path / "regles.toml"
+    regles.write_text(REGLES.read_text(encoding="utf-8"), encoding="utf-8")
+    avant = empreinte(regles)
+    assert verifier_g1_regles(avant, regles) == []
+    regles.write_text(REGLES.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    assert [m.code for m in verifier_g1_regles(avant, regles)] == ["REGLES_DIAGNOSTIC_MODIFIEES"]
+    regles.unlink()
+    assert [m.code for m in verifier_g1_regles(avant, regles)] == ["REGLES_DIAGNOSTIC_MODIFIEES"]

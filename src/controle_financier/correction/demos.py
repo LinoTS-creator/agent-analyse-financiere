@@ -27,6 +27,7 @@ from controle_financier.correction.boucle import ParametresBoucle, corriger
 from controle_financier.correction.factice import AgentFactice
 from controle_financier.correction.garde_fous import empreinte
 from controle_financier.correction.journal import verifier_journal
+from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT
 from controle_financier.sortie import CONFIG_PAR_DEFAUT
 
 DEMOS = ("succes", "escalade", "libelle_piege")
@@ -153,7 +154,8 @@ class ResultatDemo:
         return self.attendu_obtenu and self.journal_integre and self.source_inchangee and self.rejeu_identique
 
 
-def lancer_demo(nom: str, dossier: Path, chemin_config: Path = CONFIG_PAR_DEFAUT) -> ResultatDemo:
+def lancer_demo(nom: str, dossier: Path, chemin_config: Path = CONFIG_PAR_DEFAUT,
+                chemin_diagnostic: Path = DIAGNOSTIC_PAR_DEFAUT) -> ResultatDemo:
     """Lance la démo dans `dossier` (NEUF), la rejoue et compare. Aucun réseau."""
     lignes, agent = preparer(nom)
     dossier = Path(dossier)
@@ -163,10 +165,11 @@ def lancer_demo(nom: str, dossier: Path, chemin_config: Path = CONFIG_PAR_DEFAUT
     avant = empreinte(source)
     parametres = ParametresBoucle(f"demo-{nom}", DATE_DEMO)
 
-    r = corriger(source, chemin_config, dossier / "execution", agent, parametres)
+    r = corriger(source, chemin_config, dossier / "execution", agent, parametres, chemin_diagnostic)
     ancre = r.rapport["journal"]["ancre"]
     integre = verifier_journal(r.dossier / "journal", ancre=ancre) == []
-    r2 = corriger(source, chemin_config, dossier / "rejeu", AgentRejoue(r.dossier / "journal", ancre=ancre), parametres)
+    r2 = corriger(source, chemin_config, dossier / "rejeu", AgentRejoue(r.dossier / "journal", ancre=ancre), parametres,
+                  chemin_diagnostic)
     identique = _fichiers(r.dossier) == _fichiers(r2.dossier)
 
     extrait = None

@@ -47,6 +47,7 @@ from controle_financier.correction.schema import (
     lire_proposition,
 )
 from controle_financier.montants import montant_en_texte
+from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT
 from controle_financier.sortie import analyser
 
 ZERO = Decimal("0")
@@ -105,6 +106,15 @@ def verifier_g1(empreinte_avant: str | None, chemin_config: Path) -> list[Motif]
         return [Motif("G1", "CONFIGURATION_MODIFIEE",
                       "Le fichier de configuration a changé pendant l'essai (empreinte SHA-256 différente). "
                       "Aucun agent ne peut modifier la configuration : essai refusé.")]
+    return []
+
+
+def verifier_g1_regles(empreinte_avant: str | None, chemin_diagnostic: Path) -> list[Motif]:
+    """G1 étendu au fichier des règles du diagnostic : lui non plus ne change pas pendant un essai."""
+    if empreinte_avant is None or empreinte(chemin_diagnostic) != empreinte_avant:
+        return [Motif("G1", "REGLES_DIAGNOSTIC_MODIFIEES",
+                      "Le fichier des règles du diagnostic a changé pendant l'essai (empreinte SHA-256 différente) "
+                      "ou est absent. Aucun agent ne peut le modifier : essai refusé.")]
     return []
 
 
@@ -329,12 +339,15 @@ def verifier_g9(proposition: Proposition, balance: Balance) -> list[Motif]:
 # ---------------------------------------------------------------------------
 
 
-def evaluer_proposition(source: Path, chemin_config: Path, donnees, destination: Path, date: str) -> ResultatEvaluation:
+def evaluer_proposition(source: Path, chemin_config: Path, donnees, destination: Path, date: str,
+                        chemin_diagnostic: Path = DIAGNOSTIC_PAR_DEFAUT) -> ResultatEvaluation:
     """Valide, applique sur une copie, recontrôle, et liste TOUS les motifs de refus."""
     source, chemin_config, destination = Path(source), Path(chemin_config), Path(destination)
+    chemin_diagnostic = Path(chemin_diagnostic)
     empreinte_source, empreinte_config = empreinte(source), empreinte(chemin_config)
+    empreinte_regles = empreinte(chemin_diagnostic)
 
-    controle_avant = analyser(source, chemin_config, date)
+    controle_avant = analyser(source, chemin_config, date, chemin_diagnostic)
     configuration = charger_configuration(chemin_config).configuration
     balance_avant = lire_balance(source).balance
     if balance_avant is None or balance_avant.partielle or configuration is None:
@@ -382,7 +395,7 @@ def evaluer_proposition(source: Path, chemin_config: Path, donnees, destination:
             motifs.append(Motif("G4", "APPLICATION_IMPOSSIBLE", f"Application impossible : {erreur}."))
 
     if copie is not None:
-        controle_apres = analyser(copie, chemin_config, date)
+        controle_apres = analyser(copie, chemin_config, date, chemin_diagnostic)
         balance_apres = lire_balance(copie).balance
         ids_apres = {a["identifiant"] for a in controle_apres["anomalies"]}
         disparues = tuple(sorted(ids_avant - ids_apres))
@@ -393,6 +406,7 @@ def evaluer_proposition(source: Path, chemin_config: Path, donnees, destination:
         motifs += verifier_g8(lignes_apres, _lignes(balance_apres), modifications)
 
     motifs += verifier_g1(empreinte_config, chemin_config)
+    motifs += verifier_g1_regles(empreinte_regles, chemin_diagnostic)
     motifs += verifier_g5(source, empreinte_source, destination)
 
     return ResultatEvaluation(

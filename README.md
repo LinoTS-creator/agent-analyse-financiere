@@ -617,7 +617,7 @@ motifs d'un essai sont listés**. Invariants vérifiés **sans tolérance**.
 
 | G | Garde-fou | Refus si… |
 |---|---|---|
-| G1 | Configuration intouchable | l'empreinte SHA-256 du TOML change, ou la proposition contient un champ hors schéma |
+| G1 | Configuration intouchable | l'empreinte SHA-256 du TOML change (`CONFIGURATION_MODIFIEE`), celle du fichier des règles du diagnostic change ou il disparaît (`REGLES_DIAGNOSTIC_MODIFIEES`), ou la proposition contient un champ hors schéma |
 | G2 | Prévision | `anomalies_resolues_attendues` ≠ anomalies réellement disparues (dans un sens ou dans l'autre), ou cite une anomalie inconnue |
 | G3 | Totaux | le total des débits ou des crédits change, même d'un centime |
 | G4 | Périmètre | anomalie inconnue ou non autorisée, type d'opération incohérent, compte source ≠ compte de l'anomalie, cible hors liste, création hors liste fermée, **changement de classe** (résultat ↔ bilan, 6 ↔ 7), montant ≠ solde de la source, compte touché deux fois |
@@ -695,7 +695,10 @@ une clé secrète (**HMAC**), pour qu'un recalcul sans la clé soit impossible.
 max_essais=3, plafond_tokens=200_000))`. Python orchestre et décide seul :
 
 1. contrôle initial ; rien de bloquant → `succes` (`aucune_correction_necessaire`) ;
-   bloquantes mais aucune corrigeable par un agent → `escalade` ;
+   configuration ou fichier des règles du diagnostic absent ou invalide
+   (`CONFIG_INVALIDE`, `CONFIG_CONFLIT_RACINE`) → `escalade`
+   (`configuration_invalide`), **sans appeler le correcteur** ; bloquantes mais
+   aucune corrigeable par un agent → `escalade` ;
 2. pour chaque essai (au plus 3) : **analyste** → plan ; **correcteur** →
    proposition ; garde-fous G1 à G9 sur une copie ; si acceptée, **agent de
    cohérence** (« non conforme » refuse ; « conforme » ne suffit pas) ;
@@ -777,6 +780,13 @@ python -m controle_financier.correction balance.csv -d execution_1
 
 Codes de sortie : 0 succès, 1 escalade, 2 erreur, 3 options invalides ou
 **clé absente** (message clair, aucun fichier créé).
+
+**Fichiers** : `--config` et `--diagnostic` choisissent la configuration et le
+fichier des règles du diagnostic, comme pour la commande d'analyse (aussi avec
+`--demo`). Même règle : un fichier absent ou invalide donne `CONFIG_INVALIDE`,
+et la boucle escalade (`configuration_invalide`). Les deux empreintes sont
+dans l'événement `debut` du journal, et `sha256_diagnostic` dans le `meta` de
+chaque contrôle.
 
 **Effort** : `--effort low|medium|high` règle l'effort de l'analyste, du
 correcteur et de l'agent de cohérence. Le défaut est `high`. Le rapporteur
@@ -954,8 +964,6 @@ autant qu'un vrai agent, et pas plus :
   effets escomptés non échus et les ventes exonérées ne sont pas visibles.
 - La balance ne dit pas si les **comptes courants d'associés (455)** sont
   bloqués : ils restent au passif hors exploitation.
-- La **boucle de correction** utilise toujours `config/diagnostic.toml` :
-  l'option `--diagnostic` n'existe que pour la commande d'analyse.
 - Pas de comptes consolidés ni de normes IFRS ; pas encore de « SIG retraités »
   (ex. reclassement du 621).
 - Pas encore de configuration **ANC 2022-06** (exercices ouverts depuis le

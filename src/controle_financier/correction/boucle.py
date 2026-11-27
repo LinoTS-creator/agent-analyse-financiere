@@ -43,6 +43,7 @@ from controle_financier.correction.schema import (
     valider_strictement,
 )
 from controle_financier.montants import montant_en_texte
+from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT
 from controle_financier.sortie import analyser
 
 
@@ -94,6 +95,10 @@ def _corrigeables(controle: dict) -> list[dict]:
             if a["gravite"] == "bloquante" and a["action_suggeree"]["correction_par_agent_autorisee"]]
 
 
+def _configuration_invalide(controle: dict) -> bool:
+    return any(a["code"] in ("CONFIG_INVALIDE", "CONFIG_CONFLIT_RACINE") for a in controle["anomalies"])
+
+
 def contenu(reponse: ReponseAgent, role: str) -> dict | None:
     """SEUL point d'entrée du contenu d'une réponse, pour TOUS les agents (API, manuel,
     factice, rejeu) : JSON lu, puis enum normalisées (casse, espaces) par normaliser_enums."""
@@ -122,8 +127,10 @@ def comparer(controle_avant: dict, controle_apres: dict) -> list[Motif]:
 
 
 class _Execution:
-    def __init__(self, source, chemin_config, dossier, agent: Agent, p: ParametresBoucle):
+    def __init__(self, source, chemin_config, dossier, agent: Agent, p: ParametresBoucle,
+                 chemin_diagnostic=DIAGNOSTIC_PAR_DEFAUT):
         self.source, self.chemin_config, self.dossier, self.p = Path(source), Path(chemin_config), Path(dossier), p
+        self.chemin_diagnostic = Path(chemin_diagnostic)
         self.journal = Journal(self.dossier / "journal", p.run_id, p.date)
         self.agent = AgentEnregistre(agent, self.journal)
         self.tokens = 0
@@ -190,7 +197,8 @@ class _Execution:
 
         proposition = contenu(reponse, "correcteur")
         resultat = evaluer_proposition(self.courant, self.chemin_config, proposition,
-                                       self.dossier / f"essai_{n}" / "balance.csv", self.p.date)
+                                       self.dossier / f"essai_{n}" / "balance.csv", self.p.date,
+                                       self.chemin_diagnostic)
         journaliser_evaluation(self.journal, n, resultat)
         resume["motifs"] = [m.vers_dict() for m in resultat.motifs]
         resume["modifications"] = [m.vers_dict() for m in resultat.modifications]
@@ -256,14 +264,19 @@ class _Execution:
         empreinte_source = empreinte(self.source)
         self.journal.ajouter("debut", source={"fichier": self.source.name, "sha256": empreinte_source},
                              configuration={"sha256": empreinte(self.chemin_config)},
+                             diagnostic={"sha256": empreinte(self.chemin_diagnostic)},
                              parametres={"max_essais": self.p.max_essais, "plafond_tokens": self.p.plafond_tokens})
         statut, raison, essais = "escalade", "essais_epuises", 0
         try:
-            self.controle = analyser(self.source, self.chemin_config, self.p.date)
+            self.controle = analyser(self.source, self.chemin_config, self.p.date, self.chemin_diagnostic)
             self.journal.ajouter("controle", 0, statut_global=self.controle["statut_global"],
                                  resultat={"objet": self.journal.stocker(self.controle)})
             if est_succes(self.controle):
                 statut, raison = "succes", "aucune_correction_necessaire"
+            elif _configuration_invalide(self.controle):
+                # plan_sig.toml ou fichier des règles absent ou invalide : aucune correction des
+                # données ne peut aboutir, on n'appelle pas le correcteur.
+                raise _Escalade("configuration_invalide")
             elif not _corrigeables(self.controle):
                 raise _Escalade("aucune_anomalie_corrigeable_par_un_agent")
             else:
@@ -339,6 +352,8 @@ LIBELLES_RAISON = {
     "questions_pour_un_humain": "l'agent a besoin d'informations qu'il ne trouve pas dans les données",
     "agent_indisponible": "l'agent n'a pas répondu dans le délai (agent manuel : fichier de réponse absent ou vide)",
     "aucune_anomalie_corrigeable_par_un_agent": "aucune anomalie bloquante n'est corrigeable par un agent",
+    "configuration_invalide": "la configuration ou le fichier des règles du diagnostic est absent ou invalide "
+                              "(CONFIG_INVALIDE) : aucune correction des données ne peut aboutir",
 }
 
 
@@ -362,6 +377,7 @@ def resume_factuel(faits: dict) -> str:
     return "\n".join(lignes)
 
 
-def corriger(source: Path, chemin_config: Path, dossier: Path, agent: Agent, parametres: ParametresBoucle) -> ResultatBoucle:
+def corriger(source: Path, chemin_config: Path, dossier: Path, agent: Agent, parametres: ParametresBoucle,
+             chemin_diagnostic: Path = DIAGNOSTIC_PAR_DEFAUT) -> ResultatBoucle:
     """Lance la boucle de correction. `dossier` doit être neuf (rien n'y est jamais écrasé)."""
-    return _Execution(source, chemin_config, dossier, agent, parametres).executer()
+    return _Execution(source, chemin_config, dossier, agent, parametres, chemin_diagnostic).executer()
