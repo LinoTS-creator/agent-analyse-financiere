@@ -83,6 +83,14 @@ def totaux_par_masse(r):
 # ==========================================================================
 
 
+def test_fichier_plan_sig_contient_la_section_bilan():
+    # Garde-fou : [bilan] est facultative pour le chargement, mais la configuration réelle doit l'avoir.
+    import tomllib
+    with CHEMIN.open("rb") as f:
+        donnees = tomllib.load(f)
+    assert "bilan" in donnees and donnees["bilan"]["postes"]
+
+
 def test_configuration_reelle_valide_avec_bilan():
     r = charger_configuration(CHEMIN)
     assert r.anomalies == ()

@@ -43,7 +43,8 @@ CODES_AVERTISSEMENT_VALIDES = {
     "SOLDE_COMPTE_12",
 }
 CODES_INFORMATION_VALIDES = {"LIGNE_A_ZERO", "COMPTE_NON_CLASSE_SOLDE_NUL",
-                             "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL"}          # étape 3, lot A
+                             "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL",          # étape 3, lot A
+                             "BILAN_NON_CONFIGURE"}                        # étape 3, demandé à la validation du lot A
 
 
 # --------------------------------------------------------------------------

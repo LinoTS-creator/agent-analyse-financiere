@@ -26,7 +26,7 @@ def config():
 
 def test_configuration_reelle_chargee_sans_anomalie(config):
     assert config.referentiel == "PCG_historique"
-    assert config.version == "0.6-valide-structure"   # SEUL test qui vérifie le numéro exact
+    assert config.version == "0.7-valide-structure"   # SEUL test qui vérifie le numéro exact (0.7 : section [bilan], validé)
     assert config.sig_resultat_net == "resultat_net"
 
 

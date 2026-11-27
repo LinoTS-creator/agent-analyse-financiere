@@ -1,7 +1,7 @@
 # =============================================================================
 # plan_sig.toml — Rattachement des comptes aux soldes intermédiaires de gestion
 # =============================================================================
-# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083). Version 1.0 après tests verts sur l'exercice corrigé.
+# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3). Version 1.0 après tests verts sur l'exercice corrigé.
 #
 # Comment lire ce fichier
 # -----------------------
@@ -28,7 +28,7 @@
 # =============================================================================
 
 referentiel = "PCG_historique"          # PCG avant règlement ANC 2022-06 (avec 79 et 675/775). Une config "ANC_2022_06" pourra être ajoutée plus tard.
-version_configuration = "0.6-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
+version_configuration = "0.7-valide-structure" # Passera à "1.0" quand les tests sur l'exercice corrigé seront verts.
 
 [regles]
 classes_a_classer = ["6", "7"]                        # Classes dont chaque compte DOIT être rattaché à une rubrique.

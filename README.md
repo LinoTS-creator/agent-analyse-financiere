@@ -269,7 +269,7 @@ rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
 SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
 de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
-79 et 675/775). Version actuelle : `0.6-valide-structure` (passera à `1.0`
+79 et 675/775). Version actuelle : `0.7-valide-structure` (0.7 : ajout de la section `[bilan]`) (passera à `1.0`
 après des tests verts sur un exercice corrigé). La section `[bilan]` est
 facultative : sans elle, les comptes de bilan ne sont pas classés.
 
@@ -313,6 +313,13 @@ Choix de rattachement à connaître :
 - **455 (comptes courants d'associés)** : passif circulant hors exploitation.
   Des comptes courants **bloqués** iraient en ressources stables, mais la
   balance ne permet pas de le savoir.
+- **269 (versements restant à effectuer sur titres non libérés)** : passif
+  circulant hors exploitation, comme le 509. La méthode classique le **déduit
+  des emplois stables** (immobilisations financières nettes de ce qui reste à
+  verser) ; le classer au passif hors exploitation est une convention
+  **équivalente pour la trésorerie nette** (le FR et le BFR changent du même
+  montant, la trésorerie nette ne change pas). 464 (dettes sur acquisitions de
+  valeurs mobilières de placement) va aussi au passif hors exploitation.
 - **44562** (TVA sur immobilisations) : actif circulant **hors** exploitation ;
   **448** : passif circulant d'exploitation ; **4686** : passif hors
   exploitation ; **4687** : actif hors exploitation.
