@@ -1,0 +1,14 @@
+# Pyodide 314.0.3 : fichiers chargés au démarrage, empreintes SHA-256 publiées par jsDelivr
+# (https://data.jsdelivr.com/v1/packages/npm/pyodide@314.0.3), converties en hexadécimal.
+# Le workflow de déploiement (lot W4) vérifie chaque fichier téléchargé contre cette liste.
+# Format de sha256sum -c : <empreinte>  <fichier>. Tailles en octets :
+#   pyodide.mjs : 17880
+#   pyodide.asm.mjs : 1249447
+#   pyodide.asm.wasm : 9596462
+#   python_stdlib.zip : 2545106
+#   pyodide-lock.json : 113804
+5cfc46f5dcbaf2a16f26e2363f441873eb424762609cc03db00d6a2ace4d00e5  pyodide.mjs
+1a9775427ef6e8abaa7db88ece0515422d1886915ae5c9093776410c865dfd8d  pyodide.asm.mjs
+e7f8fac36f8bf11085309cbc5c829b3ec3057c18bf1d73b05a6741612d63cdbf  pyodide.asm.wasm
+444c770dfd75a32097fc0a7d5c1413fd3140601f49c3a1f2e9af0376fcd124b4  python_stdlib.zip
+c963d22858f6bcb8f41586a2142f03905ab370c88ea22a86a2736e95fac2a8f3  pyodide-lock.json

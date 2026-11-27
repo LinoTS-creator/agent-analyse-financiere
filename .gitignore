@@ -25,3 +25,6 @@ travail/
 
 # Système
 .DS_Store
+
+# Page web construite (python web/construire.py)
+site/

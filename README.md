@@ -952,6 +952,95 @@ autant qu'un vrai agent, et pas plus :
   différentes.** Sinon, l'agent de cohérence jugerait sa propre proposition, et
   le contrôle croisé ne vaudrait rien.
 
+## Page web statique (étape 4, en cours) — `web/`
+
+Plan validé : une page statique, hébergée sur GitHub Pages, **sans serveur et
+sans aucun appel d'API**. Pyodide exécute dans le navigateur **le même code
+Python que les tests** ; aucun calcul n'est réécrit en JavaScript. Les données
+restent dans le navigateur. Réalisée en quatre lots : **W1 fait** (point
+d'entrée, construction, mesure du poids) ; W2 (onglet Analyse), W3 (onglet
+Boucle de correction), W4 (test dans Pyodide, déploiement) restent à faire.
+
+### Lot W1 — point d'entrée et construction
+
+- **`web/point_entree.py`** : `analyser_texte(nom, octets, date)` écrit le CSV
+  reçu dans un dossier temporaire (supprimé ensuite), appelle `analyser` puis
+  `vers_json`, exactement comme la commande. `meta.fichier` ne garde que le
+  dernier élément du nom reçu, jamais un chemin. Une exception imprévue donne
+  `ERREUR_INTERNE`, sans traceback.
+- **`web/construire.py`** : `python web/construire.py` produit `site/` (ignoré
+  par git), toujours avec les mêmes octets :
+
+  | Fichier | Contenu |
+  |---|---|
+  | `paquet.zip` | `src/controle_financier/` (tout le code), `config/plan_sig.toml`, `config/diagnostic.toml`, `point_entree.py` ; dates fixes dans le zip |
+  | `exemple_balance.csv` | copie de `docs/exemple_balance.csv` |
+  | `demos/<nom>.json` | déroulé de chaque démo, essai par essai (analyste, correcteur, application, contrôle, garde-fous, cohérence, décision), avec l'avertissement « agent scripté, pas une IA en direct » et le journal brut pour le vérifier dans la page |
+  | `manifeste.json` | chaque fichier, sa taille et son empreinte SHA-256 |
+
+  Le script refuse d'écraser un dossier qui n'est pas une construction
+  précédente.
+- **`web/pyodide-314.0.3.sha256`** : empreintes des 5 fichiers de Pyodide
+  chargés au démarrage (publiées par jsDelivr, vérifiées sur les fichiers
+  téléchargés) ; le workflow du lot W4 les contrôlera avec `sha256sum -c`.
+- **`web/mesurer_poids.py dossier`** : taille brute et taille gzip (niveau 6).
+- **Tests** (`tests/test_web.py`, sans navigateur) :
+  - la balance d'exemple donne exactement `docs/exemple_sortie.json` ;
+  - même JSON que la commande sur 8 autres cas (balance partielle, compte
+    d'attente, fichier vide ou illisible, Windows-1252…) ;
+  - le paquet est complet et **autonome** : décompressé et lancé dans un
+    interpréteur isolé (`python -I -S`, sans site-packages, comme Pyodide), il
+    produit `docs/exemple_sortie.json` octet pour octet ;
+  - deux constructions donnent les mêmes octets ; manifeste exact ;
+  - déroulés des 3 démos (décisions, motif G9, libellé piégé échappé) et
+    journal brut vérifiable (une modification est détectée).
+
+### Poids mesuré (lot W1)
+
+Fichiers de **Pyodide 314.0.3** chargés au démarrage (les autres fichiers du
+paquet npm — documentation, types, cartes de sources — ne sont pas servis) :
+
+| Fichier | Brut | gzip (niveau 6) |
+|---|---|---|
+| `pyodide.asm.wasm` | 9,60 Mo | 3,55 Mo |
+| `python_stdlib.zip` | 2,55 Mo | 2,50 Mo (déjà compressé) |
+| `pyodide.asm.mjs` | 1,25 Mo | 0,26 Mo |
+| `pyodide-lock.json` | 0,11 Mo | 0,03 Mo |
+| `pyodide.mjs` | 0,02 Mo | 0,01 Mo |
+| **Total Pyodide** | **13,52 Mo** | **6,34 Mo** |
+
+Fichiers du site : `paquet.zip` 0,10 Mo ; déroulés des démos 0,32 Mo brut
+(0,03 Mo en gzip), chargés seulement dans l'onglet Boucle.
+
+**Premier affichage de l'onglet Analyse : entre 6,4 Mo et 13,6 Mo à
+télécharger**, selon que GitHub Pages compresse ou non le `.wasm` (non
+vérifiable avant le premier déploiement : à contrôler au lot W4 avec l'en-tête
+`Content-Encoding`). Mon estimation du plan (« 6 à 7 Mo ») ne valait donc que
+si Pages compresse le `.wasm`.
+
+Temps de téléchargement seul, calculés à partir de ces tailles :
+
+| Débit | 6,4 Mo (compressé) | 13,6 Mo (non compressé) |
+|---|---|---|
+| 10 Mbit/s | 5,2 s | 10,9 s |
+| 50 Mbit/s | 1,0 s | 2,2 s |
+| 100 Mbit/s | 0,5 s | 1,1 s |
+
+S'y ajoute le démarrage de Pyodide (compilation du WebAssembly, lecture de la
+bibliothèque standard), **mesuré au lot W4** dans le test Node. Aux visites
+suivantes, les fichiers viennent du cache du navigateur.
+
+### À faire aux lots suivants (décidé)
+
+- **CSP** dans une balise `<meta http-equiv="Content-Security-Policy">` (GitHub
+  Pages n'envoie pas d'en-têtes personnalisés), avec `'wasm-unsafe-eval'` dans
+  `script-src` (sans quoi Pyodide ne peut pas compiler le WebAssembly) et
+  `connect-src 'self'` ; testé au lot W2, et vérifié au lot W4 en démarrant
+  Pyodide avec cette CSP.
+- Pyodide servi par GitHub Pages (copié par le workflow, empreintes vérifiées),
+  pas par un CDN ; page en français, sans traceur ; suite pytest aussi sous
+  Python 3.14 (version de Pyodide).
+
 ## Limites connues
 
 - Les **comptes de bilan** (classes 1 à 5) sont rattachés au bilan fonctionnel
