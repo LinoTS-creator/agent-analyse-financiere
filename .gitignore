@@ -30,3 +30,6 @@ travail/
 site/
 # Cache local des fichiers de Pyodide (jamais versionné)
 cache/
+
+# Configuration locale de Claude Code (navigateur intégré, etc.), jamais commitée
+.claude/
