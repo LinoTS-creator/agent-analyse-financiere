@@ -275,11 +275,12 @@ facultative : sans elle, les comptes de bilan ne sont pas classés.
 
 ## Bilan fonctionnel, ratios et diagnostic (étape 3)
 
-Plan validé, réalisé par lots. **Lots A, B et C faits** : rattachement et
+Plan validé, réalisé par lots. **Lots A à D faits** : rattachement et
 classement des comptes de bilan, calcul du bilan fonctionnel et contrôle croisé
-de la trésorerie nette, ratios. Lots D (diagnostic) et E (JSON 1.2 : le bilan,
-les ratios, `BILAN_NON_CONFIGURE`, `RATIO_NON_CALCULABLE` et le troisième
-contrôle croisé apparaîtront alors dans la sortie) restent à faire.
+de la trésorerie nette, ratios, diagnostic. Reste le lot E (JSON 1.2 : le bilan,
+les ratios, le diagnostic, `BILAN_NON_CONFIGURE`, `RATIO_NON_CALCULABLE`,
+`RATIOS_NON_CONFIGURES` et le troisième contrôle croisé apparaîtront alors dans
+la sortie).
 
 ### Rattachement des comptes de bilan (lot A) — `bilan.py`, section `[bilan]`
 
@@ -442,6 +443,63 @@ Conventions :
 
 Exemple calculé à la main (tests) : 41,43 % ; 14,16 % ; 70,59 % ; 29,75 % ;
 9,84 % ; 11,60 % ; 65,24 % ; 2,07 ans ; 43,20 j ; 54,96 j ; 87,80 j ; 93,10 j.
+
+### Diagnostic (lot D) — `diagnostic.py`, `config/diagnostic.toml`
+
+Le diagnostic ne produit que des **points d'attention** et des **pistes**, sur
+**un seul exercice**, **sans référence sectorielle** (`reference_sectorielle`
+vaut `null`). Aucune IA : chaque règle compare des indicateurs à des seuils
+écrits dans un fichier séparé, avec son empreinte (`sha256_regles`).
+
+- **Indicateurs** : les 12 ratios, et en euros `fr`, `bfre`, `bfrhe`, `bfr`,
+  `tresorerie_nette`.
+- **Conditions** : une règle se déclenche si **toutes** ses conditions sont
+  vraies. L'**opérateur** (`<`, `<=`, `>`, `>=`) décide si l'égalité avec le
+  seuil déclenche la règle.
+- **Comparaison sur la valeur affichée** (arrondie à 2 décimales,
+  `ROUND_HALF_UP`) : une capacité de 3,004 ans s'affiche 3,00 et ne déclenche pas
+  « > 3 », mais déclenche « >= 3 ».
+- **Indicateur à null** (ratio non calculable) : la règle va dans
+  `regles_non_evaluees`, avec le motif. Rien n'est ignoré sans le dire.
+- **Rien n'est évalué** (diagnostic `null`) si une anomalie bloquante existe,
+  ou si le bilan ou les ratios ne sont pas calculés.
+- **Fichier invalide** (indicateur ou opérateur inconnu, seuil non décimal,
+  solidité inconnue, `{champ}` inconnu dans un texte, terme interdit) :
+  `CONFIG_INVALIDE`, bloquante.
+- **Solidité** de chaque règle : `forte` (règle structurelle), `moyenne` (usage,
+  estimation) ou `fragile` (très dépendant du secteur).
+
+| Règle | Condition | Solidité |
+|---|---|---|
+| `FR_NEGATIF_BFR_POSITIF` | FR < 0 **et** BFR > 0 (le constat cite les deux) | forte |
+| `TRESORERIE_NETTE_NEGATIVE` | trésorerie nette < 0 | forte |
+| `MARGE_COMMERCIALE_NEGATIVE` | taux de marge < 0 | forte |
+| `EBE_NEGATIF` | taux d'EBE < 0 | forte |
+| `PERTE` | rentabilité nette < 0 | forte |
+| `CAF_NEGATIVE` | CAF ÷ CA < 0 | forte |
+| `DELAI_CLIENTS_ELEVE` | délai clients > 60 jours | moyenne |
+| `DELAI_FOURNISSEURS_ELEVE` | délai fournisseurs > 60 jours | moyenne |
+| `CAPACITE_REMBOURSEMENT_ELEVEE` | capacité de remboursement > 3 ans | moyenne |
+| `AUTONOMIE_FINANCIERE_FAIBLE` | autonomie < 50 % (⇔ DF > CP) | moyenne |
+| `PERSONNEL_VA_ELEVEE` | personnel ÷ VA > 80 % | fragile |
+| `ROTATION_STOCKS_MARCHANDISES_LENTE` | rotation > 90 jours | fragile |
+
+- Un **FR négatif avec un BFR négatif** n'est pas signalé (normal dans la
+  grande distribution). La **trésorerie nette négative** reste la règle
+  structurelle forte.
+- Les **délais** sont des moyennes approchées (TVA à 20 %, 360 jours, soldes de
+  clôture) : solidité moyenne, et le constat dit « délai moyen estimé, à vérifier
+  sur les échéances réelles ». Le diagnostic ne parle jamais de légalité :
+  l'article L441-10 du Code de commerce plafonne le délai convenu **par
+  facture**, ce qu'une moyenne ne permet pas de vérifier.
+- **Vocabulaire** : le chargeur refuse, et un test vérifie sur le fichier et sur
+  la sortie, les termes « il faut », « vous devez », « doit », « doivent »,
+  « recommand… », « conseil… », « certainement », « garanti… », « légal… »,
+  « illicite », « infraction » et « sanction ».
+- **Déterminisme** : deux exécutions donnent exactement les mêmes octets.
+
+Sur l'exemple du plan, aucune règle ne se déclenche et aucune n'est laissée
+non évaluée.
 
 ### Décisions validées pour les lots suivants
 

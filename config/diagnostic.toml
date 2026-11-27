@@ -1,0 +1,136 @@
+# =============================================================================
+# Règles du diagnostic (étape 3, lot D) — lues par controle_financier/diagnostic.py
+# =============================================================================
+# Un seul exercice, sans référence sectorielle : les seuils sont INDICATIFS et
+# modifiables. Le diagnostic ne produit que des « points d'attention » et des
+# « pistes » ; aucune IA n'intervient.
+#
+# Chaque règle :
+#   code          identifiant stable (majuscules et _)
+#   libelle       intitulé court
+#   solidite      forte (règle structurelle) | moyenne (usage, estimation) | fragile (très
+#                 dépendant du secteur)
+#   justification d'où vient le seuil
+#   conditions    liste de { indicateur, operateur, seuil } ; la règle se déclenche si TOUTES
+#                 sont vraies. operateur : <, <=, >, >= (c'est lui qui décide si l'égalité
+#                 avec le seuil déclenche la règle). La comparaison porte sur la valeur
+#                 ARRONDIE à 2 décimales, celle qui est affichée.
+#   constat, piste  textes ; {indicateur} est remplacé par la valeur, {seuil_indicateur} par
+#                 le seuil.
+# Indicateurs : les codes des ratios, et fr, bfre, bfrhe, bfr, tresorerie_nette (en euros).
+# Vocabulaire : jamais d'injonction, de promesse ni d'appréciation juridique (contrôlé par le chargeur).
+
+version_diagnostic = "0.1-indicatif"
+perimetre = "un_seul_exercice"
+avertissement = "Diagnostic indicatif sur un seul exercice, sans référence sectorielle. Les seuils sont des repères modifiables ; chaque point d'attention est à interpréter avec le contexte de l'entreprise."
+
+[[regles]]
+code = "FR_NEGATIF_BFR_POSITIF"
+libelle = "Fonds de roulement négatif avec un besoin en fonds de roulement positif"
+solidite = "forte"
+justification = "Équilibre financier : avec un BFR positif, un FR négatif signifie qu'une partie des emplois stables est financée par des ressources à court terme. Un FR négatif avec un BFR négatif est courant (grande distribution) et n'est pas signalé."
+conditions = [
+  { indicateur = "fr", operateur = "<", seuil = "0" },
+  { indicateur = "bfr", operateur = ">", seuil = "0" },
+]
+constat = "Le fonds de roulement est négatif ({fr}) alors que le besoin en fonds de roulement est positif ({bfr}) : une partie des emplois stables semble financée par des ressources à court terme."
+piste = "Examiner le financement des immobilisations récentes (emprunt à long terme, apport en capital) et l'évolution du besoin en fonds de roulement."
+
+[[regles]]
+code = "TRESORERIE_NETTE_NEGATIVE"
+libelle = "Trésorerie nette négative"
+solidite = "forte"
+justification = "Règle structurelle : une trésorerie nette négative traduit une dépendance aux concours bancaires à court terme."
+conditions = [{ indicateur = "tresorerie_nette", operateur = "<", seuil = "0" }]
+constat = "La trésorerie nette est négative ({tresorerie_nette}) : l'entreprise dépend des concours bancaires à court terme."
+piste = "Comparer le fonds de roulement et le besoin en fonds de roulement pour situer l'origine du déficit, et examiner les conditions des concours bancaires."
+
+[[regles]]
+code = "MARGE_COMMERCIALE_NEGATIVE"
+libelle = "Marge commerciale négative"
+solidite = "forte"
+justification = "Règle structurelle : les marchandises sont revendues moins cher qu'elles ne coûtent."
+conditions = [{ indicateur = "taux_marge_commerciale", operateur = "<", seuil = "0" }]
+constat = "Le taux de marge commerciale est négatif ({taux_marge_commerciale}) : les marchandises sont revendues moins cher qu'elles ne coûtent."
+piste = "Examiner les prix de vente, les conditions d'achat et les éventuelles pertes sur stock."
+
+[[regles]]
+code = "EBE_NEGATIF"
+libelle = "Excédent brut d'exploitation négatif"
+solidite = "forte"
+justification = "Règle structurelle : l'exploitation courante ne dégage pas de ressources."
+conditions = [{ indicateur = "taux_ebe", operateur = "<", seuil = "0" }]
+constat = "Le taux d'EBE est négatif ({taux_ebe}) : l'exploitation courante ne dégage pas de ressources."
+piste = "Examiner la valeur ajoutée et le poids des charges de personnel, des impôts et des taxes."
+
+[[regles]]
+code = "PERTE"
+libelle = "Exercice en perte"
+solidite = "forte"
+justification = "Règle structurelle : le résultat net est négatif."
+conditions = [{ indicateur = "rentabilite_nette", operateur = "<", seuil = "0" }]
+constat = "La rentabilité nette est négative ({rentabilite_nette}) : l'exercice se solde par une perte."
+piste = "Situer l'origine de la perte dans les soldes intermédiaires de gestion : exploitation, financier ou exceptionnel."
+
+[[regles]]
+code = "CAF_NEGATIVE"
+libelle = "Capacité d'autofinancement négative"
+solidite = "forte"
+justification = "Règle structurelle : l'activité ne dégage pas d'autofinancement."
+conditions = [{ indicateur = "caf_sur_ca", operateur = "<", seuil = "0" }]
+constat = "La CAF est négative ({caf_sur_ca} du chiffre d'affaires) : l'activité ne dégage pas d'autofinancement."
+piste = "Examiner l'EBE et les charges décaissables, ainsi que le financement des investissements et des remboursements d'emprunts."
+
+[[regles]]
+code = "DELAI_CLIENTS_ELEVE"
+libelle = "Délai de paiement des clients élevé"
+solidite = "moyenne"
+justification = "Repère usuel de 60 jours. Le délai calculé est une moyenne approchée (TVA à 20 %, 360 jours, soldes de clôture), pas le délai de chaque facture."
+conditions = [{ indicateur = "delai_clients", operateur = ">", seuil = "60" }]
+constat = "Le délai de paiement des clients est de {delai_clients}, au-delà de {seuil_delai_clients} : délai moyen estimé, à vérifier sur les échéances réelles."
+piste = "Comparer avec les conditions de paiement accordées et avec la balance âgée des clients."
+
+[[regles]]
+code = "DELAI_FOURNISSEURS_ELEVE"
+libelle = "Délai de paiement des fournisseurs élevé"
+solidite = "moyenne"
+justification = "Repère usuel de 60 jours. Le délai calculé est une moyenne approchée (TVA à 20 %, 360 jours, soldes de clôture), pas le délai de chaque facture."
+conditions = [{ indicateur = "delai_fournisseurs", operateur = ">", seuil = "60" }]
+constat = "Le délai de paiement des fournisseurs est de {delai_fournisseurs}, au-delà de {seuil_delai_fournisseurs} : délai moyen estimé, à vérifier sur les échéances réelles."
+piste = "Comparer avec les conditions de paiement obtenues et avec l'échéancier des fournisseurs."
+
+[[regles]]
+code = "CAPACITE_REMBOURSEMENT_ELEVEE"
+libelle = "Capacité de remboursement élevée"
+solidite = "moyenne"
+justification = "Usage bancaire courant : dettes financières inférieures à 3 ou 4 années de CAF ; la borne prudente est retenue."
+conditions = [{ indicateur = "capacite_remboursement", operateur = ">", seuil = "3" }]
+constat = "Les dettes financières représentent {capacite_remboursement} de CAF, au-delà de {seuil_capacite_remboursement}."
+piste = "Examiner l'échéancier des emprunts et la possibilité de renforcer les capitaux propres."
+
+[[regles]]
+code = "AUTONOMIE_FINANCIERE_FAIBLE"
+libelle = "Autonomie financière faible"
+solidite = "moyenne"
+justification = "Une autonomie inférieure à 50 % équivaut à des dettes financières supérieures aux capitaux propres."
+conditions = [{ indicateur = "autonomie_financiere", operateur = "<", seuil = "50" }]
+constat = "L'autonomie financière est de {autonomie_financiere}, en dessous de {seuil_autonomie_financiere} : les dettes financières dépassent les capitaux propres."
+piste = "Examiner la structure de financement : mise en réserve des résultats, apports, rythme d'endettement."
+
+[[regles]]
+code = "PERSONNEL_VA_ELEVEE"
+libelle = "Part du personnel dans la valeur ajoutée élevée"
+solidite = "fragile"
+justification = "Au-delà de 80 %, il reste moins de 20 % de la valeur ajoutée pour les impôts, les taxes et l'EBE. Seuil très dépendant du secteur."
+conditions = [{ indicateur = "part_personnel_va", operateur = ">", seuil = "80" }]
+constat = "Les charges de personnel représentent {part_personnel_va} de la valeur ajoutée, au-delà de {seuil_part_personnel_va}."
+piste = "Comparer avec des entreprises du même secteur avant toute conclusion."
+
+[[regles]]
+code = "ROTATION_STOCKS_MARCHANDISES_LENTE"
+libelle = "Rotation des stocks de marchandises lente"
+solidite = "fragile"
+justification = "Un trimestre de stock. Seuil très dépendant du secteur."
+conditions = [{ indicateur = "rotation_stocks_marchandises", operateur = ">", seuil = "90" }]
+constat = "Le stock moyen de marchandises représente {rotation_stocks_marchandises} d'achats consommés, au-delà de {seuil_rotation_stocks_marchandises}."
+piste = "Examiner l'ancienneté des articles en stock et les éventuelles dépréciations."
