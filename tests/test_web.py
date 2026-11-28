@@ -786,3 +786,129 @@ def test_choix_de_la_page_alignes_sur_python():
 
 def test_construction_inclut_vue_demo(site):
     assert "vue_demo.py" in zipfile.ZipFile(site / "paquet.zip").namelist()
+
+
+# ==========================================================================
+# Étapes de la boucle pré-rendues à la construction (correction du lot W3)
+# ==========================================================================
+
+
+@pytest.mark.parametrize("nom", DEMOS_W3)
+def test_etapes_pre_rendues_identiques_au_code_python(site, nom):
+    pre_rendu = json.loads((site / "demos" / f"{nom}.vue.json").read_text(encoding="utf-8"))
+    assert pre_rendu == vue_demo.vue_demo(_deroule(site, nom))
+    # Même résultat que la fonction appelée dans la page ; le test « web » compare aussi avec Pyodide.
+    assert pre_rendu == json.loads(point_entree.vue_demo_texte((site / "demos" / f"{nom}.json").read_text(encoding="utf-8")))
+
+
+def test_onglet_boucle_affiche_le_pre_rendu_sans_attendre_pyodide():
+    app = PAGE["app.js"]
+    assert "demos/${nom}.vue.json" in app and "moteur.vueDemo" not in app
+    debut = app.index("async function initialiser()")
+    assert app.index('element("choix-demo").disabled = false', debut) < app.index("await demarrer()", debut)
+    assert "Vérification disponible dès que le moteur est chargé." in _html().textes["attente-verification"]
+    assert "Vérification disponible dès que le moteur est chargé." in app
+
+
+def test_marque_web_exclue_par_defaut():
+    import tomllib
+    options = tomllib.loads((RACINE / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["pytest"]["ini_options"]
+    assert options["addopts"] == "-m 'not api and not web'"
+    assert any(m.startswith("web:") for m in options["markers"])
+
+
+# ==========================================================================
+# Lot W4 : workflow GitHub Pages et recoupement avec l'archive GitHub de Pyodide
+# ==========================================================================
+
+import re
+
+WORKFLOW = (RACINE / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+
+
+def test_workflow_actions_figees_par_empreinte_de_commit():
+    usages = re.findall(r"uses:\s*(\S+)", WORKFLOW)
+    assert usages and all(re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", u) for u in usages), usages
+    assert {u.split("@")[0] for u in usages} == {"actions/checkout", "actions/setup-python", "actions/setup-node",
+                                                 "actions/upload-pages-artifact", "actions/deploy-pages"}
+
+
+def test_workflow_etapes_et_ordre():
+    assert 'python: ["3.11", "3.14"]' in WORKFLOW
+    etapes = ["python -m pytest\n", "python web/remplir_cache_pyodide.py", "python web/recouper_pyodide_github.py",
+              "python -m pytest -m web", "python web/construire.py", "actions/upload-pages-artifact", "actions/deploy-pages"]
+    positions = [WORKFLOW.index(e) for e in etapes]
+    assert positions == sorted(positions)
+    assert "path: site" in WORKFLOW and "needs: tests" in WORKFLOW and "needs: construction" in WORKFLOW
+
+
+def test_workflow_permissions_minimales_et_aucun_secret():
+    assert WORKFLOW.index("permissions:\n  contents: read") < WORKFLOW.index("jobs:")
+    assert WORKFLOW.count("pages: write") == 1 and WORKFLOW.count("id-token: write") == 1
+    assert WORKFLOW.index("pages: write") > WORKFLOW.index("deploiement:")         # seulement le déploiement
+    assert "secrets." not in WORKFLOW and "ANTHROPIC" not in WORKFLOW and "-m api" not in WORKFLOW
+    assert WORKFLOW.count("persist-credentials: false") == 2
+    assert "branches: [main]" in WORKFLOW
+
+
+recoupement = None
+
+
+def _recoupement():
+    global recoupement
+    if recoupement is None:
+        recoupement = _charger("recouper_pyodide_github")
+    return recoupement
+
+
+def _archive(tmp_path, contenus):
+    import io
+    import tarfile
+    chemin = tmp_path / "pyodide-core-314.0.3.tar.bz2"
+    with tarfile.open(chemin, "w:bz2") as t:
+        for nom, octets in contenus.items():
+            info = tarfile.TarInfo(f"pyodide/{nom}")
+            info.size = len(octets)
+            t.addfile(info, io.BytesIO(octets))
+    return chemin
+
+
+def test_recoupement_refuse_une_archive_d_empreinte_differente(tmp_path):
+    module = _recoupement()
+    lignes, problemes = module.recouper(_archive(tmp_path, {"pyodide.mjs": b"x"}))
+    assert lignes == [] and "SHA-256 différent de l'empreinte publiée par GitHub" in problemes[0]
+
+
+def test_recoupement_signale_chaque_desaccord_sans_rien_corriger(tmp_path, monkeypatch):
+    module = _recoupement()
+    archive = _archive(tmp_path, {"pyodide.mjs": b"faux", "pyodide.asm.mjs": b"faux aussi"})
+    monkeypatch.setattr(module, "ARCHIVE_SHA256", hashlib.sha256(archive.read_bytes()).hexdigest())
+    reference = (RACINE / "web" / "pyodide-314.0.3.sha256").read_bytes()
+    lignes, problemes = module.recouper(archive)
+    assert [v for _, _, v in lignes] == ["DÉSACCORD"] * 5
+    assert len(problemes) == 5 and sum("absent de l'archive" in p for p in problemes) == 3
+    assert (RACINE / "web" / "pyodide-314.0.3.sha256").read_bytes() == reference     # rien n'est corrigé
+
+
+@pytest.mark.skipif(not (RACINE / "cache" / "pyodide-314.0.3").is_dir(), reason="cache local de Pyodide absent")
+def test_recoupement_accord_avec_les_vrais_fichiers(tmp_path, monkeypatch):
+    module = _recoupement()
+    cache = RACINE / "cache" / "pyodide-314.0.3"
+    archive = _archive(tmp_path, {nom: (cache / nom).read_bytes() for nom in construction.empreintes_pyodide()})
+    monkeypatch.setattr(module, "ARCHIVE_SHA256", hashlib.sha256(archive.read_bytes()).hexdigest())
+    lignes, problemes = module.recouper(archive)
+    assert problemes == [] and [v for _, _, v in lignes] == ["accord"] * 5
+
+
+def test_recoupement_empreinte_de_l_archive_github_notee():
+    module = _recoupement()
+    assert re.fullmatch(r"[0-9a-f]{64}", module.ARCHIVE_SHA256)
+    assert module.URL_ARCHIVE == "https://github.com/pyodide/pyodide/releases/download/314.0.3/pyodide-core-314.0.3.tar.bz2"
+
+
+def test_pyodide_importe_dynamiquement_pour_ne_pas_bloquer_la_page():
+    # Correction trouvée au lot W4 : un import statique de pyodide.mjs empêchait toute la page de
+    # fonctionner (onglets, étapes pré-rendues, message d'erreur) si Pyodide ne se chargeait pas.
+    moteur = PAGE["moteur.mjs"]
+    assert not re.search(r"^\s*import\s.*from\s", moteur, re.M)
+    assert 'await import(options.module ?? "./pyodide/pyodide.mjs")' in moteur

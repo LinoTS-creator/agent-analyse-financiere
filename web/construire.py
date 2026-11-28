@@ -5,6 +5,8 @@ Contenu produit (tout est déterministe : deux constructions donnent les mêmes 
                         diagnostic.toml) et point_entree.py à la racine. Pyodide le
                         décompresse ; aucun calcul n'est réécrit en JavaScript.
   exemple_balance.csv   la balance d'exemple du plan (copie de docs/exemple_balance.csv).
+  demos/<nom>.vue.json  étapes de chaque démo DÉJÀ MISES EN FORME par web/vue_demo.py (exécuté ici,
+                        avec CPython) : l'onglet Boucle les affiche sans attendre Pyodide.
   demos/<nom>.json      déroulé de chaque démo de la boucle (succes, escalade, libelle_piege) :
                         exécution ENREGISTRÉE avec l'agent factice (réponses écrites à
                         l'avance), aucune IA en direct ; avec le journal brut pour le vérifier.
@@ -29,9 +31,11 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE / "src"))
+sys.path.insert(0, str(RACINE / "web"))
 
 from controle_financier.correction.demos import DATE_DEMO, DEMOS, lancer_demo  # noqa: E402
 from controle_financier.correction.journal import lire_journal  # noqa: E402
+from vue_demo import vue_demo  # noqa: E402
 
 CACHE_PYODIDE = RACINE / "cache" / "pyodide-314.0.3"
 EMPREINTES_PYODIDE = RACINE / "web" / "pyodide-314.0.3.sha256"
@@ -231,7 +235,9 @@ def construire(sortie: Path, cache_pyodide: Path | None = None) -> dict:
             shutil.copyfile(Path(cache_pyodide) / nom, sortie / "pyodide" / nom)
     with tempfile.TemporaryDirectory() as temporaire:
         for nom in DEMOS:
-            _ecrire_json(sortie / "demos" / f"{nom}.json", deroule(nom, Path(temporaire) / nom))
+            contenu = deroule(nom, Path(temporaire) / nom)
+            _ecrire_json(sortie / "demos" / f"{nom}.json", contenu)
+            _ecrire_json(sortie / "demos" / f"{nom}.vue.json", vue_demo(contenu))   # pré-rendu (même code que la page)
 
     manifeste = {
         "fichiers": [

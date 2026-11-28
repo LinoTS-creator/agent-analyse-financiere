@@ -146,7 +146,7 @@ function montrerOnglet(nom, focus) {
     element("panneau-" + autre).hidden = !actif;
     if (actif && focus) onglet.focus();
   }
-  if (nom === "boucle" && moteur && deroule === null) chargerDemo();
+  if (nom === "boucle" && deroule === null) chargerDemo();
 }
 
 function surToucheOnglet(evenement) {
@@ -171,20 +171,27 @@ function afficherEtape(focus) {
   if (focus) zone.focus();
 }
 
+// Les étapes sont pré-rendues en Python à la construction (demos/<nom>.vue.json) : elles
+// s'affichent tout de suite, sans attendre Pyodide. Seule la vérification du journal l'attend.
 async function chargerDemo() {
   const nom = element("choix-demo").value;
   element("resultat-verification").replaceChildren();
   try {
-    const reponse = await fetch(`demos/${nom}.json`);
+    const reponse = await fetch(`demos/${nom}.vue.json`);
     if (!reponse.ok) throw new Error(`démo « ${nom} » introuvable (${reponse.status})`);
-    const texte = await reponse.text();
-    deroule = { nom, texte, vue: moteur.vueDemo(texte), position: 0 };
+    deroule = { nom, texte: null, vue: await reponse.json(), position: 0 };
     afficherEtape(false);
-    element("verifier").disabled = false;
-    element("simulation").disabled = false;
+    etatVerification();
   } catch (erreur) {
     element("position").textContent = "Impossible de charger la démonstration : " + erreur.message;
   }
+}
+
+function etatVerification() {
+  const pret = moteur !== null && deroule !== null;
+  element("verifier").disabled = !pret;
+  element("simulation").disabled = !pret;
+  element("attente-verification").textContent = moteur === null ? "Vérification disponible dès que le moteur est chargé." : "";
 }
 
 function deplacer(pas) {
@@ -193,8 +200,12 @@ function deplacer(pas) {
   afficherEtape(true);
 }
 
-function surVerifier() {
-  if (deroule === null) return;
+async function surVerifier() {
+  if (deroule === null || moteur === null) return;
+  if (deroule.texte === null) {                      // le journal brut n'est chargé que pour la vérification
+    const reponse = await fetch(`demos/${deroule.nom}.json`);
+    deroule.texte = await reponse.text();
+  }
   const resultat = moteur.verifierDemo(deroule.texte, element("simulation").value);
   const zone = element("resultat-verification");
   zone.replaceChildren(
@@ -216,6 +227,7 @@ async function initialiser() {
   element("fichier").addEventListener("change", surFichier);
   element("exemple").addEventListener("click", surExemple);
   element("telecharger").addEventListener("click", surTelecharger);
+  element("choix-demo").disabled = false;            // les étapes pré-rendues n'attendent pas le moteur
   const chargement = element("chargement");
   const debut = performance.now();
   try {
@@ -230,8 +242,7 @@ async function initialiser() {
   chargement.className = "chargement pret";
   element("fichier").disabled = false;
   element("exemple").disabled = false;
-  element("choix-demo").disabled = false;
-  if (!element("panneau-boucle").hidden) chargerDemo();
+  etatVerification();
 }
 
 initialiser();

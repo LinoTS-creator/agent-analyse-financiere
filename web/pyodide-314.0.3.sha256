@@ -1,5 +1,5 @@
 # Pyodide 314.0.3 : fichiers chargés au démarrage, empreintes SHA-256.
-# Sources de CHAQUE empreinte ci-dessous (les deux concordent pour les 5 fichiers, 28/11/2026) :
+# Sources de CHAQUE empreinte ci-dessous (les trois concordent pour les 5 fichiers, 28/11/2026) :
 #   1. jsDelivr : API https://data.jsdelivr.com/v1/packages/npm/pyodide@314.0.3 (champ hash,
 #      SHA-256 en base64, converti en hexadécimal) ;
 #   2. registre npm, recoupement : archive https://registry.npmjs.org/pyodide/-/pyodide-314.0.3.tgz,
@@ -7,8 +7,13 @@
 #      (sha512-sK40My6m8tmBUYtYH9au9rXUeh9x0wfahtHdOlGmJxZDsKBGKtP6KznyFB2+u/klbQTdDionR0uaVd176zVQzQ==)
 #      et son dist.shasum (93adf504158a7ffe52170b78b0659e0537dfff69) ; chaque fichier lu
 #      dans package/ de l'archive, sans extraction, puis haché en SHA-256.
-#   Limite : jsDelivr sert les paquets npm ; les deux sources ne sont donc pas totalement
-#   indépendantes. L'archive de la version publiée sur le GitHub de Pyodide n'a pas été recoupée.
+#   3. GitHub du projet Pyodide, source indépendante des deux premières : archive
+#      https://github.com/pyodide/pyodide/releases/download/314.0.3/pyodide-core-314.0.3.tar.bz2,
+#      vérifiée par l'empreinte publiée par GitHub (sha256:49b651e9f406f9a9fb1b4db3bf61d871791a0415649fb7b113fe346c5ddb58bb),
+#      chaque fichier lu dans l'archive, sans extraction (web/recouper_pyodide_github.py,
+#      relancé par le workflow à chaque déploiement).
+#   Remarque : jsDelivr sert les paquets npm ; les sources 1 et 2 ne sont pas indépendantes
+#   entre elles, la source 3 l'est.
 # Le workflow de déploiement (lot W4) vérifie chaque fichier téléchargé contre cette liste.
 # Format de sha256sum -c : <empreinte>  <fichier>. Tailles en octets :
 #   pyodide.mjs : 17880

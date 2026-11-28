@@ -957,9 +957,11 @@ autant qu'un vrai agent, et pas plus :
 Plan validé : une page statique, hébergée sur GitHub Pages, **sans serveur et
 sans aucun appel d'API**. Pyodide exécute dans le navigateur **le même code
 Python que les tests** ; aucun calcul n'est réécrit en JavaScript. Les données
-restent dans le navigateur. Réalisée en quatre lots : **W1, W2 et W3 faits**
-(point d'entrée, construction, poids mesuré ; onglet Analyse ; onglet Boucle de
-correction) ; W4 (test dans Pyodide, déploiement) reste à faire.
+restent dans le navigateur. Réalisée en quatre lots, **tous faits** : point
+d'entrée, construction et poids mesuré (W1) ; onglet Analyse (W2) ; onglet
+Boucle de correction (W3) ; test dans Pyodide et workflow de déploiement (W4).
+**Rien n'est encore publié** : le dépôt n'a pas de dépôt distant (voir
+« Publier sur GitHub Pages »).
 
 ### Essayer la page sur un Mac (serveur local)
 
@@ -1141,19 +1143,89 @@ suivantes, les fichiers viennent du cache du navigateur.
 - **Toute la mise en forme est en Python** (`web/vue_demo.py`, testée par
   pytest) ; le JavaScript n'affiche que du texte. Onglets accessibles au
   clavier (Tab, flèches gauche et droite).
+- **Étapes pré-rendues** : `construire.py` exécute `vue_demo.py` (CPython)
+  et enregistre `site/demos/<nom>.vue.json`. L'onglet les affiche **tout de
+  suite**, sans attendre Pyodide (6 à 14 Mo en ligne) ; seule la vérification
+  du journal l'attend (« Vérification disponible dès que le moteur est
+  chargé »). Le test `web` vérifie que ces étapes sont identiques à celles que
+  Pyodide produit avec le même code.
 - **Vérifié dans le navigateur intégré** : les 14 étapes du libellé piégé
   parcourues, le piège affiché en texte, les 5 vérifications conformes au
   tableau ci-dessus, onglets aux flèches du clavier, pas de défilement
   horizontal sur téléphone.
 
-### À faire aux lots suivants (décidé)
+### Lot W4 — test dans Pyodide et workflow de déploiement
 
-- Test `web` (Node) au lot W4 : il démarre Pyodide comme la page. Node
-  n'applique pas de CSP : le démarrage **sous la CSP** se vérifie dans un
-  navigateur (fait au lot W2, à refaire après le déploiement).
-- Pyodide servi par GitHub Pages (copié par le workflow, empreintes vérifiées),
-  pas par un CDN ; page en français, sans traceur ; suite pytest aussi sous
-  Python 3.14 (version de Pyodide).
+**Test `web`** (`tests/test_web_pyodide.py`, exclu par défaut) : il construit
+la page avec le cache local de Pyodide, puis `tests/web/verifier_pyodide.mjs`
+charge sous Node **le moteur de la page lui-même** (`site/moteur.mjs`) et
+Pyodide 314.0.3 (Python 3.14.2). Il vérifie :
+
+- le paquet produit `docs/exemple_sortie.json` **octet pour octet** ;
+- la vue de l'onglet Analyse et les étapes des 3 démos sont **identiques** à
+  celles de CPython (donc aux étapes pré-rendues) ;
+- les 5 vérifications de journal donnent les mêmes résultats pour chaque démo.
+
+```bash
+python -m pytest -m web
+```
+
+Il faut Node 18 ou plus récent et le cache local (`python
+web/remplir_cache_pyodide.py`). Mesuré sur ce Mac : Pyodide démarre sous Node
+en environ 1,1 s, fichiers locaux. Node n'applique pas de CSP : le démarrage
+**sous la CSP** se vérifie dans un navigateur (fait au lot W2 ; à refaire après
+le déploiement).
+
+**Workflow** `.github/workflows/pages.yml`, à chaque push sur `main` (ou à la
+demande) :
+
+1. **tests** : `pytest` sous Python 3.11 **et 3.14** (la version de Pyodide ;
+   la suite complète n'a encore jamais tourné sous 3.14, faute de Python 3.14
+   sur ce Mac) ;
+2. **construction** : téléchargement de Pyodide depuis jsDelivr avec
+   vérification de chaque empreinte (`remplir_cache_pyodide.py`) ;
+   **recoupement** avec l'archive `pyodide-core-314.0.3.tar.bz2` publiée sur le
+   GitHub de Pyodide (`recouper_pyodide_github.py` : SHA-256 de l'archive
+   comparé à celui publié par GitHub, puis les 5 fichiers lus dans l'archive) ;
+   test `web` ; construction de `site/` ; mesure du poids ;
+3. **déploiement** avec `actions/deploy-pages`, seule étape qui a les droits
+   `pages: write` et `id-token: write`.
+
+Les actions sont figées par leur empreinte de commit (checkout v7.0.1,
+setup-python v7.1.0, setup-node v7.1.0, upload-pages-artifact v5.0.0,
+deploy-pages v5.0.1). Aucun secret, aucune clé.
+
+### Publier sur GitHub Pages (à faire par vous)
+
+1. Créer un dépôt **public** sur GitHub (Pages est gratuit pour un dépôt
+   public), l'ajouter comme dépôt distant et pousser la branche `main`.
+2. Dans le dépôt : **Settings → Pages → Build and deployment → Source :
+   « GitHub Actions »** (et non « Deploy from a branch »).
+3. Le workflow se lance au push suivant, ou à la main dans l'onglet
+   **Actions** (« Run workflow »). L'adresse de la page s'affiche dans le
+   résumé de l'étape « Déploiement ».
+
+### Vérifications après le premier déploiement
+
+1. **Compression du `.wasm`** (remplacer l'adresse) :
+
+   ```bash
+   curl -sI -H "Accept-Encoding: gzip, br" https://VOTRE-COMPTE.github.io/VOTRE-DEPOT/pyodide/pyodide.asm.wasm
+   ```
+
+   `content-encoding: gzip` → environ 6,4 Mo au premier chargement ; pas de
+   `content-encoding` → environ 13,6 Mo. Reporter le résultat dans la section
+   « Poids mesuré ».
+2. **Démarrage sous la CSP** : ouvrir la page, attendre « Moteur de calcul
+   prêt », et vérifier dans la console du navigateur (outils de développement)
+   qu'aucune violation de « Content Security Policy » n'apparaît ; analyser la
+   balance d'exemple et comparer le JSON téléchargé à `docs/exemple_sortie.json`
+   (`cmp` ou `shasum -a 256`).
+3. **Temps réel de chargement** : vider le cache du navigateur, recharger, noter
+   le temps affiché (« démarré en … s ») et, dans l'onglet Réseau, le volume
+   transféré ; refaire avec la limitation de débit « 4G rapide » et une
+   seconde visite (cache). Reporter les chiffres dans le README.
+4. Sur téléphone : lisibilité des deux onglets et de la vérification du journal.
 
 ## Limites connues
 

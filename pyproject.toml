@@ -20,5 +20,8 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]   # les tests fonctionnent même avant « pip install -e . »
 testpaths = ["tests"]
-markers = ["api: appelle la vraie API Claude (payant) ; exclu par défaut, lancer avec -m api et l'accord de l'utilisateur"]
-addopts = "-m 'not api'"
+markers = [
+  "api: appelle la vraie API Claude (payant) ; exclu par défaut, lancer avec -m api et l'accord de l'utilisateur",
+  "web: exécute la page construite dans Pyodide 314.0.3 sous Node (cache local requis) ; exclu par défaut, lancer avec -m web",
+]
+addopts = "-m 'not api and not web'"
