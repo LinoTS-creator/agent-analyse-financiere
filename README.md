@@ -1252,3 +1252,7 @@ deploy-pages v5.0.1). Aucun secret, aucune clé.
 - La configuration par défaut est cherchée à côté du code source : avec
   `pip install -e .` cela fonctionne ; une installation non éditable
   demanderait `--config`.
+
+---
+
+© 2026 Lino Trilles. Tous droits réservés.
