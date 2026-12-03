@@ -490,7 +490,8 @@ def test_csp_respectee_par_la_page_aucun_script_ou_style_en_ligne():
 
 @pytest.mark.parametrize("ident, extrait", [
     ("mention-donnees", "Vos données restent dans votre navigateur"),
-    ("mention-configuration", "Configuration 0.9, pas encore validée sur un corrigé officiel"),
+    ("mention-configuration", "Configuration 1.0, validée sur le sujet DCG 2023 UE6 : SIG, CAF, FR et ratios identiques ; "
+                              "BFR et trésorerie rapprochés avec trois conventions du sujet"),
     ("mention-perimetre", "Seuils indicatifs, un seul exercice"),
 ])
 def test_les_trois_mentions_en_haut_de_la_page(ident, extrait):
@@ -503,7 +504,7 @@ def test_les_trois_mentions_en_haut_de_la_page(ident, extrait):
 def test_mention_de_version_conforme_a_la_configuration():
     from controle_financier.configuration import charger_configuration
     version = charger_configuration(RACINE / "config" / "plan_sig.toml").configuration.version
-    assert version.startswith("0.9") and "Configuration 0.9" in PAGE["index.html"]
+    assert version == "1.0" and "Configuration 1.0" in PAGE["index.html"]
 
 
 @pytest.mark.parametrize("interdit", ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(",

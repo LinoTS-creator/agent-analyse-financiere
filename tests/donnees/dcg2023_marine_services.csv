@@ -1,0 +1,82 @@
+numero_compte;libelle;debit;credit
+101;Capital social;0;250000
+1041;Primes d'emission;0;20000
+105;Ecarts de reevaluation;0;50000
+1061;Reserve legale;0;14000
+1063;Reserves statutaires;0;90000
+1064;Reserves reglementees;0;22000
+109;Capital souscrit non appele;50000;0
+110;Report a nouveau;0;13000
+131;Subventions d'investissement;0;80000
+145;Amortissements derogatoires;0;141000
+151;Provisions pour risques;0;50000
+158;Provisions pour charges;0;15000
+164;Emprunts aupres des etablissements de credit;0;765000
+1688;Interets courus sur emprunts;0;12000
+201;Frais d'etablissement;80000;0
+205;Concessions brevets licences;45000;0
+207;Fonds commercial;40000;0
+211;Terrains;60000;0
+213;Constructions;130000;0
+215;Installations techniques materiel outillage;590000;0
+261;Titres de participation;15000;0
+274;Prets;11000;0
+2801;Amort. frais d'etablissement;0;50000
+2805;Amort. concessions brevets;0;20000
+2813;Amort. constructions;0;50000
+2815;Amort. installations techniques;0;340000
+31;Matieres premieres;5000;0
+355;Produits finis;5000;0
+37;Stocks de marchandises;700000;0
+397;Depreciation stocks marchandises;0;40000
+4091;Fournisseurs avances versees;9000;0
+401;Fournisseurs;0;187000
+404;Fournisseurs d'immobilisations;0;2000
+411;Clients;853000;0
+4191;Clients avances recues;0;12000
+421;Personnel remunerations dues;0;40000
+431;Securite sociale;0;45000
+444;Etat impot sur les benefices;0;5000
+447;Autres impots taxes;0;20000
+4457;TVA collectee;0;35000
+4562;Capital souscrit appele non verse;20000;0
+467;Autres comptes debiteurs;10000;0
+476;Ecarts de conversion actif;30000;0
+477;Ecarts de conversion passif;0;45000
+486;Charges constatees d'avance;8000;0
+487;Produits constates d'avance;0;3000
+491;Depreciation comptes clients;0;10000
+503;Valeurs mobilieres de placement;11000;0
+512;Banque;66000;0
+519;Concours bancaires courants;0;300000
+601;Achats stockes matieres premieres;30000;0
+6037;Variation stocks marchandises;0;70000
+606;Achats non stockes;69000;0
+607;Achats de marchandises;945000;0
+613;Locations;150000;0
+624;Transports;150000;0
+635;Autres impots et taxes;50000;0
+641;Remunerations du personnel;520000;0
+645;Charges sociales;235000;0
+65;Autres charges de gestion courante;55000;0
+661;Charges d'interets;140000;0
+671;Charges exceptionnelles sur operations de gestion;4500;0
+675;Valeurs comptables des elements d'actif cedes;5000;0
+6811;Dotations amortissements immobilisations;155000;0
+6815;Dotations provisions risques exploitation;5000;0
+686;Dotations financieres;32000;0
+687;Dotations exceptionnelles;33000;0
+695;Impot sur les benefices;9500;0
+701;Ventes de produits finis;0;388200
+707;Ventes de marchandises;0;1930000
+72;Production immobilisee;0;25000
+74;Subventions d'exploitation;0;52000
+75;Autres produits de gestion courante;0;50000
+762;Produits des autres immobilisations financieres;0;2500
+767;Produits nets sur cessions de VMP;0;1500
+771;Produits exceptionnels sur operations de gestion;0;3000
+775;Produits des cessions d'elements d'actif;0;12800
+777;Quote-part subventions virees au resultat;0;10000
+781;Reprises sur provisions exploitation;0;10000
+787;Reprises exceptionnelles;0;10000
+791;Transferts de charges d'exploitation;0;35000

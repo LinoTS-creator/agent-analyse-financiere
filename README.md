@@ -325,9 +325,68 @@ rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
 SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
 de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
-79 et 675/775). Version actuelle : `0.9-valide-structure` (0.7 : section `[bilan]` ; 0.8 : postes des ratios dans `[bilan]` et section `[ratios]` ; 0.9 : table `[ratios.elements]`) (passera à `1.0`
-après des tests verts sur un exercice corrigé). La section `[bilan]` est
-facultative : sans elle, les comptes de bilan ne sont pas classés.
+79 et 675/775). Version actuelle : `1.0`, validée sur le sujet DCG 2023 UE6
+(0.7 : section `[bilan]` ; 0.8 : postes des ratios dans `[bilan]` et section
+`[ratios]` ; 0.9 : table `[ratios.elements]` ; 1.0 : validation ci-dessous). La
+section `[bilan]` est facultative : sans elle, les comptes de bilan ne sont pas
+classés.
+
+### Validation sur un sujet officiel : DCG 2023, UE6, cas MARINE SERVICES
+
+Balance reconstituée à partir du bilan et des SIG du sujet (dossier 1) :
+`tests/donnees/dcg2023_marine_services.csv`, 81 comptes, équilibrée à
+5 326 000 €, résultat 12 000 €. Tests : `tests/test_reference_dcg2023.py`, avec
+chaque calcul écrit à la main.
+
+**Identiques au sujet et au corrigé**, au centime :
+
+| Élément | Valeur |
+|---|---|
+| Marge commerciale | 1 055 000 |
+| Production de l'exercice | 413 200 |
+| Valeur ajoutée | 1 069 200 |
+| EBE | 316 200 |
+| Résultat d'exploitation | 196 200 |
+| Résultat financier | −168 000 |
+| RCAI | 28 200 |
+| Résultat exceptionnel | −6 700 |
+| Résultat net | 12 000 |
+| CAF (deux méthodes) | 199 200 |
+| Fonds de roulement | 1 011 000 |
+| Taux de marge commerciale | 54,66 % (sujet : 54,7 %) |
+| Taux d'EBE | 13,64 % (sujet : 13,6 %) |
+| Rentabilité nette | 0,52 % (sujet : 0,5 %) |
+
+**BFR et trésorerie : rapprochés avec trois conventions du sujet.**
+
+| | Notre configuration | Corrigé | Écart |
+|---|---|---|---|
+| BFRE | 1 238 000 | 1 243 000 | +5 000 |
+| BFRHE | −4 000 | 22 000 | +26 000 |
+| Trésorerie nette | −223 000 | −254 000 | −31 000 |
+
+Les écarts s'expliquent exactement par trois conventions imposées par le sujet :
+
+1. **VMP (11 000)** : le sujet les classe hors exploitation ; notre
+   configuration les met en trésorerie active.
+2. **Effets escomptés non échus (20 000)** : le sujet les réintègre dans les
+   créances clients et les concours bancaires ; ils n'apparaissent pas dans
+   une balance (limite connue).
+3. **Écarts de conversion actif (30 000) et passif (45 000)** : le sujet les
+   classe en exploitation ; notre configuration, hors exploitation.
+
+Contrôles : BFRE +20 000 + 30 000 − 45 000 = +5 000 ; BFRHE +11 000 − 30 000
++ 45 000 = +26 000 ; trésorerie −11 000 − 20 000 = −31 000.
+
+Avec une copie de la configuration qui applique les conventions 1 et 3 (503 en
+actif hors exploitation, 476 et 477 en exploitation), on obtient BFRE
+1 223 000, BFRHE 22 000 (identique au corrigé) et trésorerie nette −234 000 :
+le seul écart restant est celui des effets escomptés (20 000).
+
+**Diagnostic** : les règles attendues se déclenchent : trésorerie nette
+négative (−223 000), capacité de remboursement 3,84 ans (765 000 ÷ 199 200),
+autonomie financière 45,63 %, délai clients 110,39 jours, rotation des
+marchandises 273,60 jours.
 
 ## Bilan fonctionnel, ratios et diagnostic (étape 3)
 

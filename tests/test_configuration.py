@@ -26,7 +26,7 @@ def config():
 
 def test_configuration_reelle_chargee_sans_anomalie(config):
     assert config.referentiel == "PCG_historique"
-    assert config.version == "0.9-valide-structure"   # SEUL test qui vérifie le numéro exact (0.9 : table [ratios.elements], validé)
+    assert config.version == "1.0"   # SEUL test qui vérifie le numéro exact (1.0 : validée sur le sujet DCG 2023 UE6)
     assert config.sig_resultat_net == "resultat_net"
 
 
