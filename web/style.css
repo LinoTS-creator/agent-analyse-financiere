@@ -1,31 +1,25 @@
-/* Page d'analyse : lisible sur téléphone, utilisable au clavier, clair ou sombre selon le système. */
+/* Page d'analyse : identité bleu marine et doré, fond clair, polices système uniquement
+   (aucune ressource externe). Contraste du texte ≥ 4,5:1 ; le doré ne sert jamais de couleur
+   de texte sur fond clair (contraste insuffisant), seulement d'accent ou sur fond marine. */
 
 :root {
-  --fond: #ffffff;
-  --texte: #1c1f23;
-  --discret: #5a6270;
-  --bordure: #d5d9e0;
-  --surface: #f4f6f9;
-  --accent: #1f5fae;
-  --ok: #1d6b3a;
-  --avertissement: #8a5a00;
-  --bloquant: #a11d2b;
-  --focus: #f0a500;
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --fond: #15181c;
-    --texte: #e6e9ee;
-    --discret: #a3abb8;
-    --bordure: #3a414b;
-    --surface: #1f242a;
-    --accent: #7fb0ec;
-    --ok: #6fcf8f;
-    --avertissement: #f0c060;
-    --bloquant: #ff8a95;
-  }
+  --marine: #16233B;
+  --marine-clair: #2E4468;
+  --dore: #C9A86A;
+  --dore-fonce: #7A5C1E;       /* doré lisible sur fond clair (5,7:1 sur le fond du badge) */
+  --fond: #F7F5F0;
+  --surface: #FFFFFF;
+  --texte: #1B2333;
+  --discret: #4A5468;          /* 7,6:1 sur blanc */
+  --bordure: #DAD5CA;
+  --ok: #1D6B3A;
+  --attention: #8A4B00;
+  --bloquant: #A11D2B;
+  --baisse: #A4474A;
+  --focus: #B7791F;
+  --serif: Georgia, "Times New Roman", Times, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -34,10 +28,12 @@ body {
   margin: 0;
   background: var(--fond);
   color: var(--texte);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--sans);
   font-size: 1rem;
-  line-height: 1.5;
+  line-height: 1.55;
 }
+
+h1, h2, h3, h4 { font-family: var(--serif); font-weight: 700; color: var(--marine); }
 
 .evitement {
   position: absolute;
@@ -46,8 +42,9 @@ body {
 .evitement:focus {
   left: 1rem;
   top: 1rem;
-  background: var(--fond);
-  padding: 0.5rem;
+  background: var(--surface);
+  color: var(--marine);
+  padding: 0.5rem 0.75rem;
   z-index: 10;
 }
 
@@ -56,24 +53,82 @@ body {
   outline-offset: 2px;
 }
 
-.entete, main, .onglets, .pied {
+a { color: var(--marine-clair); text-underline-offset: 0.15em; }
+
+/* ------------------------------------------------------------------ en-tête */
+
+.entete {
+  background: var(--marine);
+  color: #FFFFFF;
+  border-bottom: 4px solid var(--dore);
+}
+.entete-contenu, .bandeau-mentions, main, .onglets, .pied {
   max-width: 72rem;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
 }
+.entete-contenu { padding-top: 2.25rem; padding-bottom: 2.25rem; }
+.signature {
+  margin: 0 0 0.5rem;
+  font-family: var(--serif);
+  font-size: 1rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dore);                       /* 7,0:1 sur le marine */
+}
+.entete h1 {
+  color: #FFFFFF;
+  font-size: 2.25rem;
+  line-height: 1.2;
+  margin: 0 0 0.75rem;
+}
+.accroche { max-width: 46rem; margin: 0 0 1.25rem; font-size: 1.1rem; color: #E4E8EF; }
+.reperes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+}
+.reperes li {
+  border: 1px solid var(--dore);
+  border-radius: 999px;
+  padding: 0.2rem 0.8rem;
+  font-size: 0.9rem;
+  color: #FFFFFF;
+}
+button.principal {
+  background: var(--dore);
+  border-color: var(--dore);
+  color: var(--marine);                     /* 7,0:1 */
+  font-weight: 700;
+  font-size: 1.05rem;
+  padding: 0.7rem 1.4rem;
+}
+button.principal:hover { background: #D8BC86; }
+.entete :focus-visible { outline-color: #FFFFFF; }
 
-h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
-h2 { font-size: 1.15rem; margin: 0; display: inline; }
-h3, h4, h5, h6 { font-size: 1rem; margin: 0; display: inline; }
+/* ------------------------------------------- bandeau compact des trois mentions */
 
+.bandeau-mentions { margin-top: 1rem; margin-bottom: 1rem; }
 .mentions {
   list-style: none;
-  padding: 0.75rem 1rem;
-  margin: 0 0 1rem;
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem 1.25rem;
   background: var(--surface);
-  border-left: 4px solid var(--accent);
+  border: 1px solid var(--bordure);
+  border-left: 4px solid var(--dore);
+  font-size: 0.85rem;
+  color: var(--discret);
 }
-.mentions li + li { margin-top: 0.35rem; }
+.mentions strong { color: var(--marine); }
+
+/* --------------------------------------------------------------------- onglets */
 
 .onglets {
   display: flex;
@@ -89,33 +144,9 @@ button.onglet {
   border-bottom: 3px solid transparent;
   border-radius: 0;
 }
-button.onglet[aria-selected="true"] { border-bottom-color: var(--accent); font-weight: 600; }
+button.onglet[aria-selected="true"] { border-bottom-color: var(--dore); color: var(--marine); font-weight: 700; }
 
-.bandeau-demo {
-  padding: 0.75rem 1rem;
-  border: 2px solid var(--avertissement);
-  color: var(--avertissement);
-  background: var(--surface);
-}
-.explication { color: var(--discret); }
-select { font: inherit; padding: 0.4rem; min-height: 2.75rem; max-width: 100%; }
-.navigation { display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0 0.5rem; }
-.position { flex: 1; margin: 0; font-weight: 600; text-align: center; }
-.etape { border: 1px solid var(--bordure); border-radius: 4px; padding: 0.75rem; min-height: 8rem; }
-.etape:focus { outline: none; }
-.verification { margin-top: 2rem; border-top: 1px solid var(--bordure); padding-top: 1rem; }
-.brut {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--surface);
-  padding: 0.5rem;
-}
-
-.chargement { padding: 0.5rem 0.75rem; background: var(--surface); }
-.chargement.pret { color: var(--ok); }
-.erreur { color: var(--bloquant); }
-.succes { color: var(--ok); }
+/* ------------------------------------------------------------------- commandes */
 
 .commandes {
   display: flex;
@@ -129,44 +160,213 @@ select { font: inherit; padding: 0.4rem; min-height: 2.75rem; max-width: 100%; }
 button, input[type="file"] { font: inherit; }
 button {
   padding: 0.5rem 1rem;
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--fond);
+  border: 1px solid var(--marine);
+  background: var(--marine);
+  color: #FFFFFF;
   border-radius: 4px;
   cursor: pointer;
   min-height: 2.75rem;
 }
+button:hover:not(:disabled) { background: var(--marine-clair); }
 button:disabled, input:disabled { opacity: 0.5; cursor: not-allowed; }
+select { font: inherit; padding: 0.4rem; min-height: 2.75rem; max-width: 100%; }
 
-.bandeau { font-weight: 600; padding: 0.5rem 0.75rem; border-left: 4px solid currentColor; }
-.statut-ok { color: var(--ok); }
-.statut-avertissements { color: var(--avertissement); }
-.statut-bloquant { color: var(--bloquant); }
-.attention { color: var(--avertissement); }
+.chargement { padding: 0.5rem 0.75rem; background: var(--surface); border: 1px solid var(--bordure); }
+.chargement.pret { color: var(--ok); }
+.erreur { color: var(--bloquant); }
+.succes { color: var(--ok); }
+.attention { color: var(--attention); }
 .avertissement { font-style: italic; color: var(--discret); }
 .discret { color: var(--discret); font-size: 0.85rem; overflow-wrap: anywhere; }
+.explication { color: var(--discret); }
 
-details.section {
+.bandeau { font-weight: 600; padding: 0.5rem 0.75rem; border-left: 4px solid currentColor; background: var(--surface); }
+.statut-ok { color: var(--ok); }
+.statut-avertissements { color: var(--attention); }
+.statut-bloquant { color: var(--bloquant); }
+
+/* ---------------------------------------------------------------- chiffres clés */
+
+.tuiles {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 0.75rem;
+}
+.tuile {
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-top: 4px solid var(--marine);
+  border-radius: 4px;
+  padding: 0.75rem 0.9rem;
+}
+.tuile p { margin: 0; }
+.tuile-libelle { font-size: 0.85rem; color: var(--discret); }
+.tuile-valeur {
+  font-family: var(--serif);
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--marine);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin: 0.2rem 0 0.35rem !important;
+}
+.tuile-indication { font-size: 0.8rem; line-height: 1.35; }
+.tuile-indication::before { font-weight: 700; margin-right: 0.3rem; }
+.etat-ok .tuile-indication { color: var(--ok); }
+.etat-ok .tuile-indication::before { content: "✓"; }
+.etat-attention { border-top-color: var(--dore); }
+.etat-attention .tuile-indication { color: var(--attention); }
+.etat-attention .tuile-indication::before { content: "!"; }
+.etat-neutre .tuile-indication { color: var(--discret); }
+.etat-neutre .tuile-indication::before { content: "·"; }
+
+/* ---------------------------------------------------------- blocs et cascade */
+
+.carte-bloc {
+  background: var(--surface);
   border: 1px solid var(--bordure);
   border-radius: 4px;
-  margin: 0.75rem 0;
-  padding: 0.5rem 0.75rem;
+  padding: 1rem 1.1rem;
+  margin: 1rem 0;
+}
+.carte-bloc > h2 { font-size: 1.3rem; margin: 0 0 0.25rem; }
+.carte-bloc > .explication { margin-top: 0; font-size: 0.9rem; }
+
+.cascade { width: 100%; }
+.cascade-svg { display: block; }
+.cascade-libelle { font-family: var(--sans); font-size: 13px; fill: var(--texte); }
+.cascade-libelle.fort { font-weight: 700; fill: var(--marine); }
+.cascade-montant { font-family: var(--sans); font-size: 13px; fill: var(--texte); font-variant-numeric: tabular-nums; }
+.cascade-montant.fort { font-weight: 700; fill: var(--marine); }
+.cascade-rayure { fill: #F7F5F0; }
+.cascade-svg.etroit .cascade-libelle, .cascade-svg.etroit .cascade-montant { font-size: 12px; }
+.barre-total { fill: var(--marine); }
+.barre-sous_total { fill: var(--marine-clair); }
+.barre-hausse { fill: var(--dore); }
+.barre-baisse { fill: var(--baisse); }
+.liaison { stroke: var(--discret); stroke-width: 1; stroke-dasharray: 2 2; }
+.axe-zero { stroke: var(--texte); stroke-width: 1; }
+
+/* ----------------------------------------------------------------- diagnostic */
+
+.cartes {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  gap: 0.75rem;
+}
+.carte-diagnostic {
+  border: 1px solid var(--bordure);
+  border-left: 4px solid var(--marine);
+  border-radius: 4px;
+  padding: 0.75rem 0.9rem;
+  background: var(--fond);
+}
+.carte-diagnostic.solidite-moyenne { border-left-color: var(--dore); }
+.carte-diagnostic.solidite-fragile { border-left-color: var(--discret); border-left-style: dashed; }
+.carte-entete { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
+.carte-entete h3 { font-size: 1.05rem; margin: 0; }
+.carte-diagnostic p { margin: 0.4rem 0 0; font-size: 0.92rem; }
+.badge {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.badge-forte { background: var(--marine); border-color: var(--marine); color: #FFFFFF; }
+.badge-moyenne { color: var(--dore-fonce); background: #FBF5EA; }
+.badge-fragile { color: var(--discret); border-style: dashed; }
+.carte-valeurs { margin: 0.5rem 0 0; }
+.carte-valeurs div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
+.carte-valeurs dt { flex-basis: 100%; font-size: 0.85rem; color: var(--discret); }
+.carte-valeurs dd { margin: 0; }
+.nombre-fort { font-family: var(--serif); font-size: 1.15rem; font-weight: 700; color: var(--marine); font-variant-numeric: tabular-nums; }
+.seuil { font-size: 0.85rem; color: var(--discret); }
+
+/* ------------------------------------------------------- sections dépliables */
+
+.titre-detail { font-size: 1.3rem; margin: 1.75rem 0 0.25rem; }
+details.section {
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: 4px;
+  margin: 0.5rem 0;
+  padding: 0.4rem 0.9rem;
 }
 details.sous-section { margin: 0.5rem 0 0.5rem 0.75rem; }
 summary { cursor: pointer; padding: 0.35rem 0; }
+summary h2, summary h3, summary h4, summary h5, summary h6 { display: inline; margin: 0; font-size: 1.05rem; }
+details.sous-section summary h3, details.sous-section summary h4,
+details.sous-section summary h5, details.sous-section summary h6 { font-size: 1rem; }
 
 .defilement { overflow-x: auto; margin: 0.5rem 0; }
-table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.92rem; background: var(--surface); }
 th, td { border-bottom: 1px solid var(--bordure); padding: 0.3rem 0.5rem; text-align: left; vertical-align: top; }
-th { background: var(--surface); }
+th { background: #EFEBE2; color: var(--marine); }
 .nombre { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-.pied { color: var(--discret); font-size: 0.85rem; margin-top: 2rem; padding-bottom: 2rem; }
+/* ------------------------------------------------- onglet boucle de correction */
+
+.bandeau-demo {
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--attention);
+  color: var(--attention);
+  background: var(--surface);
+}
+.navigation { display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0 0.5rem; }
+.position { flex: 1; margin: 0; font-weight: 600; text-align: center; }
+.etape { background: var(--surface); border: 1px solid var(--bordure); border-radius: 4px; padding: 0.75rem; min-height: 8rem; }
+.etape:focus { outline: none; }
+.etape > h2 { font-size: 1.2rem; margin: 0 0 0.5rem; }
+.verification { margin-top: 2rem; border-top: 1px solid var(--bordure); padding-top: 1rem; }
+.verification h2 { font-size: 1.2rem; margin: 0; }
+.brut {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--fond);
+  padding: 0.5rem;
+}
+
+/* ---------------------------------------------------------------- pied de page */
+
+.pied {
+  margin-top: 3rem;
+  padding-top: 1.25rem;
+  padding-bottom: 2rem;
+  border-top: 2px solid var(--dore);
+  color: var(--discret);
+  font-size: 0.9rem;
+}
+.pied p { margin: 0.2rem 0; }
+.pied-signature { font-family: var(--serif); color: var(--marine); font-weight: 700; }
+.pied-note { font-size: 0.82rem; }
+
+/* -------------------------------------------------------------------- téléphone */
+
+@media (max-width: 48rem) {
+  .mentions { grid-template-columns: 1fr; }
+}
 
 @media (max-width: 40rem) {
-  h1 { font-size: 1.25rem; }
+  .entete-contenu { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+  .entete h1 { font-size: 1.6rem; }
+  .accroche { font-size: 1rem; }
+  button.principal { width: 100%; }
   .commandes { flex-direction: column; align-items: stretch; }
   .choix-fichier { flex: none; }
+  .tuiles { grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }
+  .tuile { padding: 0.6rem 0.7rem; }
+  .tuile-valeur { font-size: 1.15rem; }
+  .cartes { grid-template-columns: 1fr; }
   .navigation { flex-wrap: wrap; }
   .position { order: -1; flex-basis: 100%; }
   table { font-size: 0.85rem; }

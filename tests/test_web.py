@@ -396,6 +396,147 @@ def test_vue_diagnostic_points_et_regles_non_evaluees(tmp_path):
     assert ratios["Capacité de remboursement"] == "non calculable"
 
 
+# ==========================================================================
+# Design : chiffres clés, cascade des SIG, cartes du diagnostic
+# ==========================================================================
+
+BALANCE_DCG = RACINE / "tests" / "donnees" / "dcg2023_marine_services.csv"
+
+
+def _vue_dcg():
+    return _vue(point_entree.analyser_texte(BALANCE_DCG.name, BALANCE_DCG.read_bytes(), DATE_EXEMPLE))
+
+
+def test_tuiles_de_l_exemple():
+    # CA = ventes de marchandises 70 000 + production vendue 55 000 = 125 000 (dénominateur du taux d'EBE).
+    v = _vue(EXEMPLE_SORTIE.read_text(encoding="utf-8"))
+    assert [(t["code"], t["valeur"], t["etat"]) for t in v["chiffres_cles"]] == [
+        ("chiffre_affaires", "125 000 €", "neutre"), ("excedent_brut_exploitation", "17 700 €", "ok"),
+        ("resultat_net", "12 300 €", "ok"), ("caf", "14 500 €", "ok"), ("fr", "33 800 €", "ok"),
+        ("tresorerie_nette", "28 100 €", "ok")]
+    assert v["chiffres_cles"][5]["indication"] == "Aucun point d'attention, contrôle croisé conforme"
+    assert json.loads(EXEMPLE_SORTIE.read_text(encoding="utf-8"))["ratios"]["taux_ebe"]["denominateur"] == "125000.00"
+
+
+def test_tuiles_du_sujet_dcg_2023_points_d_attention():
+    # CA = 707 1 930 000 + 701 388 200 = 2 318 200 ; EBE 316 200 ; RN 12 000 ; CAF 199 200 ; FR 1 011 000 ;
+    # TN −223 000. Règles déclenchées : capacité de remboursement (CAF), trésorerie nette négative (TN).
+    tuiles = {t["code"]: t for t in _vue_dcg()["chiffres_cles"]}
+    assert [t["valeur"] for t in tuiles.values()] == [
+        "2 318 200 €", "316 200 €", "12 000 €", "199 200 €", "1 011 000 €", "-223 000 €"]
+    assert [t["etat"] for t in tuiles.values()] == ["neutre", "ok", "ok", "attention", "ok", "attention"]
+    assert tuiles["caf"]["indication"] == "Point d'attention : Capacité de remboursement élevée"
+    assert tuiles["tresorerie_nette"]["indication"] == "Point d'attention : Trésorerie nette négative"
+
+
+@pytest.mark.parametrize("brut, signe, attendu", [
+    ("2318200.00", False, "2 318 200 €"), ("-223000.00", False, "-223 000 €"), ("0.49", False, "0 €"),
+    ("0.50", False, "1 €"), ("25000.00", True, "+ 25 000 €"), ("-875000.00", True, "\u2212 875 000 €"),
+    (None, False, "—"),
+])
+def test_montant_court_arrondi_a_l_euro(brut, signe, attendu):
+    assert vue_page.montant_court(brut, signe=signe) == attendu
+
+
+def test_cascade_du_sujet_dcg_2023_du_ca_au_resultat_net():
+    # Du CA 2 318 200 au RN 12 000, par les montants publiés des SIG :
+    #   − coût d'achat des marchandises vendues 875 000 (945 000 − 70 000)   → 1 443 200
+    #   + production stockée et immobilisée 25 000 (72)                       → 1 468 200
+    #   − consommations en provenance des tiers 399 000                       → VA 1 069 200
+    #   − personnel, impôts, subventions : 52 000 − 50 000 − 520 000 − 235 000 = −753 000 → EBE 316 200
+    #   − dotations, reprises et autres : 196 200 − 316 200 = −120 000         → RE 196 200
+    #   − résultat financier 168 000                                           → RCAI 28 200
+    #   − résultat exceptionnel 6 700                                          → 21 500
+    #   − impôt sur les bénéfices 9 500                                        → RN 12 000
+    c = _vue_dcg()["cascade"]
+    assert c["tableau"]["lignes"] == [
+        ["Chiffre d'affaires", "—", "2 318 200,00 €"],
+        ["Coût d'achat des marchandises vendues", "-875 000,00 €", "1 443 200,00 €"],
+        ["Production stockée et immobilisée", "25 000,00 €", "1 468 200,00 €"],
+        ["Consommations en provenance des tiers", "-399 000,00 €", "1 069 200,00 €"],
+        ["Valeur ajoutée", "—", "1 069 200,00 €"],
+        ["Charges de personnel, impôts et subventions", "-753 000,00 €", "316 200,00 €"],
+        ["Excédent brut d'exploitation", "—", "316 200,00 €"],
+        ["Dotations, reprises et autres éléments d'exploitation", "-120 000,00 €", "196 200,00 €"],
+        ["Résultat d'exploitation", "—", "196 200,00 €"],
+        ["Résultat financier", "-168 000,00 €", "28 200,00 €"],
+        ["Résultat courant avant impôts", "—", "28 200,00 €"],
+        ["Résultat exceptionnel", "-6 700,00 €", "21 500,00 €"],
+        ["Impôt sur les bénéfices et participation", "-9 500,00 €", "12 000,00 €"],
+        ["Résultat net", "—", "12 000,00 €"],
+    ]
+    assert [e["type"] for e in c["etapes"]] == [
+        "total", "baisse", "hausse", "baisse", "sous_total", "baisse", "sous_total", "baisse", "sous_total",
+        "baisse", "sous_total", "baisse", "baisse", "total"]
+    assert [e["texte"] for e in c["etapes"]][:3] == ["2 318 200 €", "\u2212 875 000 €", "+ 25 000 €"]
+    # Positions sur l'axe : 0 à 1, du zéro au CA. 1 443 200 ÷ 2 318 200 = 0,62255… → 0,6226.
+    assert (c["zero"], c["etapes"][0]["debut"], c["etapes"][0]["fin"]) == ("0.0000", "0.0000", "1.0000")
+    assert (c["etapes"][1]["debut"], c["etapes"][1]["fin"]) == ("0.6226", "1.0000")
+    assert c["resume"].startswith("Cascade des soldes intermédiaires de gestion : chiffre d'affaires 2 318 200 €, "
+                                  "résultat net 12 000 €.")
+
+
+def test_cascade_chaque_variation_part_du_cumul_precedent():
+    for v in (_vue(EXEMPLE_SORTIE.read_text(encoding="utf-8")), _vue_dcg()):
+        etapes = v["cascade"]["etapes"]
+        for avant, etape in zip(etapes, etapes[1:]):
+            if etape["type"] in ("hausse", "baisse"):
+                cumul = avant["debut"] if avant["type"] == "baisse" else avant["fin"]
+                bord = etape["fin"] if etape["type"] == "baisse" else etape["debut"]
+                assert bord == cumul, (avant, etape)
+            else:                                          # total et sous-total partent de zéro
+                assert etape["debut"] == v["cascade"]["zero"]
+
+
+def test_cascade_resultat_negatif_sous_l_axe(tmp_path):
+    # Mêmes modifications que le test du diagnostic : 641 porté de 30 000 à 60 000 (+30 000), 5121 passé de
+    # 28 300 au débit à 1 700 au crédit (−30 000) : la balance reste équilibrée.
+    # EBE = 17 700 − 30 000 = −12 300 ; RE = 13 900 − 30 000 = −16 100 ; RCAI = −16 100 − 300 = −16 400 ;
+    # RN = −16 400 + 1 700 − 3 000 = −17 700.
+    lignes = [l for l in BALANCE_BILAN if l[0] not in ("641", "5121")] + [
+        ("641", "Rémunérations du personnel", "60000", "0"), ("5121", "Banque A", "0", "1700")]
+    chemin = ecrire(tmp_path / "b.csv", lignes)
+    v = _vue(point_entree.analyser_texte(chemin.name, chemin.read_bytes(), DATE_EXEMPLE))
+    c = v["cascade"]
+    rn = c["etapes"][-1]
+    assert rn["texte"] == "-17 700 €" and float(c["zero"]) > 0
+    assert rn["fin"] == c["zero"] and float(rn["debut"]) < float(c["zero"])
+    assert all(0 <= float(e[k]) <= 1 for e in c["etapes"] for k in ("debut", "fin"))
+
+
+def test_balance_bloquante_ni_tuiles_ni_cascade_ni_cartes(tmp_path):
+    chemin = ecrire(tmp_path / "b.csv", CAS["compte_d_attente"])
+    v = _vue(point_entree.analyser_texte(chemin.name, chemin.read_bytes(), DATE_EXEMPLE))
+    assert (v["chiffres_cles"], v["cascade"], v["diagnostic"]) == ([], None, None)
+
+
+def test_cartes_du_diagnostic_du_sujet_dcg_2023():
+    d = _vue_dcg()["diagnostic"]
+    assert d["aucun"] is None
+    assert [(c["titre"], c["solidite_texte"]) for c in d["cartes"]] == [
+        ("Trésorerie nette négative", "Solidité forte"),
+        ("Délai de paiement des clients élevé", "Solidité moyenne"),
+        ("Capacité de remboursement élevée", "Solidité moyenne"),
+        ("Autonomie financière faible", "Solidité moyenne"),
+        ("Rotation des stocks de marchandises lente", "Solidité fragile"),
+    ]
+    assert [c["conditions"] for c in d["cartes"]] == [
+        [{"indicateur": "Trésorerie nette", "valeur": "-223 000,00 €", "seuil": "Seuil : < 0 €"}],
+        [{"indicateur": "Délai de paiement des clients", "valeur": "110,39 jours", "seuil": "Seuil : > 60 jours"}],
+        [{"indicateur": "Capacité de remboursement", "valeur": "3,84 ans", "seuil": "Seuil : > 3 ans"}],
+        [{"indicateur": "Autonomie financière", "valeur": "45,63 %", "seuil": "Seuil : < 50 %"}],
+        [{"indicateur": "Rotation des stocks de marchandises", "valeur": "273,60 jours", "seuil": "Seuil : > 90 jours"}],
+    ]
+    assert d["cartes"][2]["constat"] == "Les dettes financières représentent 3,84 ans de CAF, au-delà de 3 ans."
+    assert all(c["piste"] for c in d["cartes"])
+
+
+def test_vue_du_sujet_dcg_2023_que_du_texte():
+    v = _vue_dcg()
+    assert all(isinstance(f, (str, bool)) or f is None for f in _feuilles(v))
+    assert all(isinstance(f, (str, bool)) for f in _feuilles({k: v[k] for k in ("chiffres_cles", "cascade")}))
+
+
 def test_analyser_pour_la_page_json_identique_et_vue():
     r = json.loads(point_entree.analyser_pour_la_page("exemple_balance.csv", EXEMPLE_BALANCE.read_bytes(), DATE_EXEMPLE))
     assert r["json"].encode("utf-8") == EXEMPLE_SORTIE.read_bytes()
@@ -507,6 +648,48 @@ def test_mention_de_version_conforme_a_la_configuration():
     assert version == "1.0" and "Configuration 1.0" in PAGE["index.html"]
 
 
+def test_en_tete_presente_l_outil_et_le_bouton_principal():
+    a = _html()
+    textes = " ".join(" ".join(x for x in a.textes.get(i, "").split()) for i in ("essayer",))
+    page = " ".join(PAGE["index.html"].split())
+    assert "Lino Trilles" in page and "<h1>Analyse financière d'une balance comptable</h1>" in page
+    for repere in ("Validé sur le sujet DCG 2023", "100 % local, aucune donnée envoyée"):
+        assert f"<li>{repere}</li>" in page
+    assert textes == "Essayer avec la balance d'exemple"
+    assert page.index('id="essayer"') < page.index('class="bandeau-mentions"') < page.index("<main")
+    assert 'addEventListener("click", surEssayer)' in PAGE["app.js"]
+
+
+def test_nombre_de_tests_affiche_egal_au_nombre_reel():
+    # Le repère de l'en-tête doit dire vrai : c'est le nombre de tests lancés par défaut (sans api ni web).
+    import re
+    page = " ".join(PAGE["index.html"].split())
+    affiche = re.search(r"<li>([0-9 ]+) tests</li>", page)
+    r = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+                       cwd=RACINE, capture_output=True, text=True, timeout=120)
+    reel = re.search(r"^(\d+)(?:/\d+)? tests? collected", r.stdout, re.MULTILINE)
+    assert affiche and reel, r.stdout[-500:]
+    assert int(affiche.group(1).replace(" ", "")) == int(reel.group(1))
+
+
+def test_pied_de_page_signature_et_lien_du_depot():
+    page = " ".join(PAGE["index.html"].split())
+    pied = page[page.index('<footer class="pied">'):]
+    assert "Projet personnel · Lino Trilles · 2026" in pied and LIEN_DEPOT in pied
+
+
+def test_cascade_dessinee_en_svg_sans_html_interprete():
+    app = PAGE["app.js"]
+    assert "document.createElementNS(SVG, balise)" in app and "noeud.textContent = texte" in app
+    assert '"aria-hidden": "true"' in app and "tableau(cascade.tableau)" in app     # tableau équivalent
+
+
+def test_identite_visuelle_sans_ressource_externe():
+    css = PAGE["style.css"]
+    assert "#16233B" in css and "#C9A86A" in css and "Georgia" in css and "system-ui" in css
+    assert "@font-face" not in css
+
+
 @pytest.mark.parametrize("interdit", ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(",
                                       "new Function", "setAttribute(\"style\"", ".style."])
 def test_javascript_jamais_de_html_interprete_ni_eval(interdit):
@@ -515,8 +698,18 @@ def test_javascript_jamais_de_html_interprete_ni_eval(interdit):
     assert "textContent" in PAGE["app.js"]
 
 
+# Deux exceptions exactes, qui ne chargent rien : le lien du pied de page vers le dépôt (une
+# navigation, pas une ressource ; la CSP bloque toujours tout chargement externe) et l'espace de
+# noms SVG de createElementNS (un identifiant, jamais téléchargé).
+LIEN_DEPOT = '<a href="https://github.com/LinoTS-creator/agent-analyse-financiere">'
+ESPACE_DE_NOMS_SVG = 'const SVG = "http://www.w3.org/2000/svg";'
+
+
 def test_aucune_adresse_externe_dans_la_page():
+    assert PAGE["index.html"].count(LIEN_DEPOT) == 1 and PAGE["app.js"].count(ESPACE_DE_NOMS_SVG) == 1
+    assert PAGE["index.html"].index(LIEN_DEPOT) > PAGE["index.html"].index('<footer class="pied">')
     for nom, texte in PAGE.items():
+        texte = texte.replace(LIEN_DEPOT, "").replace(ESPACE_DE_NOMS_SVG, "")
         assert "http://" not in texte and "https://" not in texte and "//cdn" not in texte, nom
     assert "@import" not in PAGE["style.css"] and "url(" not in PAGE["style.css"]
 

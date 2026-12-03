@@ -15,13 +15,26 @@
 <body>
 <a class="evitement" href="#contenu">Aller au contenu</a>
 <header class="entete">
-  <h1>Analyse financière d'une balance comptable</h1>
+  <div class="entete-contenu">
+    <p class="signature">Lino Trilles</p>
+    <h1>Analyse financière d'une balance comptable</h1>
+    <p class="accroche">Déposez une balance comptable : l'outil calcule les soldes intermédiaires de gestion, la capacité d'autofinancement, le bilan fonctionnel et les ratios, puis signale les points d'attention, chaque montant étant justifié compte par compte.</p>
+    <ul class="reperes" aria-label="Repères">
+      <li>Validé sur le sujet DCG 2023</li>
+      <li>1 150 tests</li>
+      <li>100 % local, aucune donnée envoyée</li>
+    </ul>
+    <button id="essayer" class="principal" type="button">Essayer avec la balance d'exemple</button>
+  </div>
+</header>
+
+<div class="bandeau-mentions">
   <ul class="mentions" aria-label="À savoir avant d'utiliser la page">
     <li id="mention-donnees"><strong>Vos données restent dans votre navigateur :</strong> rien n'est envoyé. Le calcul tourne sur votre appareil, avec le même code Python que les tests du projet.</li>
     <li id="mention-configuration"><strong>Configuration 1.0, validée sur le sujet DCG 2023 UE6 :</strong> SIG, CAF, FR et ratios identiques ; BFR et trésorerie rapprochés avec trois conventions du sujet (plan comptable général historique).</li>
     <li id="mention-perimetre"><strong>Seuils indicatifs, un seul exercice,</strong> sans référence sectorielle : le diagnostic signale des points d'attention, il ne juge pas l'entreprise.</li>
   </ul>
-</header>
+</div>
 
 <div class="onglets" role="tablist" aria-label="Onglets">
   <button id="onglet-analyse" class="onglet" type="button" role="tab" aria-selected="true" aria-controls="panneau-analyse">Analyse</button>
@@ -90,7 +103,9 @@
 </main>
 
 <footer class="pied">
-  <p>Page statique, sans serveur, sans traceur et sans appel d'API. La balance d'exemple est fictive.</p>
+  <p class="pied-signature">Projet personnel · Lino Trilles · 2026</p>
+  <p><a href="https://github.com/LinoTS-creator/agent-analyse-financiere">Code source sur GitHub</a></p>
+  <p class="pied-note">Page statique, sans serveur, sans traceur et sans appel d'API. La balance d'exemple est fictive.</p>
 </footer>
 </body>
 </html>
