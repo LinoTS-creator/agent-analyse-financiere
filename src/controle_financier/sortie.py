@@ -223,13 +223,16 @@ class _AnalyseExercice:
     exercice: Exercice     # objets calculés, pour la comparaison
 
 
-def _analyser_balance(fichier: Path, config, regles, anomalies: list[Anomalie]) -> _AnalyseExercice:
-    """Contrôles et calculs d'une balance ; « anomalies » contient déjà celles de la configuration."""
+def _analyser_balance(fichier: Path, config, anomalies: list[Anomalie]) -> _AnalyseExercice:
+    """Contrôles et calculs d'une balance ; « anomalies » contient déjà celles de la configuration.
+
+    Le diagnostic n'est pas évalué ici : il attend la comparaison N / N−1 (règles d'évolution).
+    """
     lecture = lire_balance(fichier)
     anomalies.extend(lecture.anomalies)
     balance = lecture.balance
 
-    equilibre = cloture = sig = caf = bilan_json = ratios_json = diagnostic_json = None
+    equilibre = cloture = sig = caf = bilan_json = ratios_json = None
     controles = _non_executes()
     res_sig = res_caf = bilan = ratios = None
 
@@ -261,8 +264,6 @@ def _analyser_balance(fichier: Path, config, regles, anomalies: list[Anomalie]) 
 
             ratios = calculer_ratios(balance, config, res_sig, res_caf, bilan, tuple(anomalies))
             anomalies.extend(ratios.anomalies)      # RATIO_NON_CALCULABLE, RATIOS_NON_CONFIGURES
-            if regles is not None:
-                diagnostic_json = evaluer_diagnostic(regles, bilan, ratios, tuple(anomalies)).vers_dict()
 
             if bilan.calcule:
                 bilan_json = _bilan_vers_dict(bilan)
@@ -277,7 +278,7 @@ def _analyser_balance(fichier: Path, config, regles, anomalies: list[Anomalie]) 
     bloquant = statut_global(anomalies) == "bloquant"
     if bloquant:
         # règle : rien de calculé (SIG, CAF, bilan, ratios, diagnostic) dès qu'une anomalie est bloquante
-        sig = caf = bilan_json = ratios_json = diagnostic_json = None
+        sig = caf = bilan_json = ratios_json = None
     return _AnalyseExercice(
         anomalies,
         balance.encodage if balance else None,
@@ -288,7 +289,7 @@ def _analyser_balance(fichier: Path, config, regles, anomalies: list[Anomalie]) 
             "caf": caf,
             "bilan_fonctionnel": bilan_json,
             "ratios": ratios_json,
-            "diagnostic": diagnostic_json,
+            "diagnostic": None,                     # rempli par analyser(), après la comparaison
             "controles_croises": controles,
         },
         Exercice(bloquant, res_sig, res_caf, bilan, ratios),
@@ -341,12 +342,12 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
     anomalies.extend(res_regles.anomalies)
     regles = res_regles.regles
 
-    analyse = _analyser_balance(fichier, config, regles, anomalies)
+    analyse = _analyser_balance(fichier, config, anomalies)
 
-    comparaison = exercice_precedent = meta_precedente = None
+    comparaison = exercice_precedent = meta_precedente = resultat_comparaison = None
     if fichier_precedent is not None:
         fichier_precedent = Path(fichier_precedent)
-        precedente = _analyser_balance(fichier_precedent, config, None, [])
+        precedente = _analyser_balance(fichier_precedent, config, [])
         meta_precedente = {
             "fichier": fichier_precedent.name,
             "sha256": _empreinte(fichier_precedent),
@@ -360,8 +361,13 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
             "anomalies": _anomalies_vers_json(precedente.anomalies, config),
         }
         bloquant_n = analyse.exercice.bloquant or config is None
-        comparaison = _comparaison_vers_dict(comparer(
-            config, replace(analyse.exercice, bloquant=bloquant_n), precedente.exercice))
+        resultat_comparaison = comparer(config, replace(analyse.exercice, bloquant=bloquant_n), precedente.exercice)
+        comparaison = _comparaison_vers_dict(resultat_comparaison)
+
+    e = analyse.exercice
+    if regles is not None and e.bilan is not None and e.ratios is not None and not e.bloquant:
+        analyse.parties["diagnostic"] = evaluer_diagnostic(
+            regles, e.bilan, e.ratios, tuple(anomalies), resultat_comparaison).vers_dict()
 
     meta = _meta(fichier, date_execution, analyse.encodage, config, chemin_configuration, regles, chemin_diagnostic)
     meta["balance_precedente"] = meta_precedente

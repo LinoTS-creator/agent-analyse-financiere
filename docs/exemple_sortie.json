@@ -5,8 +5,8 @@
     "referentiel": "PCG_historique",
     "version_configuration": "1.0",
     "sha256_configuration": "5461f8533f4d9f11530505bff7ddf6acde44ed650efb911c9a5cb75a01146600",
-    "version_diagnostic": "0.1-indicatif",
-    "sha256_diagnostic": "d2e044271859eef93e89f2144015060bdf72db624e96d9d30a4b2ee7f115ee59",
+    "version_diagnostic": "0.2-indicatif",
+    "sha256_diagnostic": "db64642b3dd5153e378f5ce994d96781a0637820a603d8e0c5eae2b12b99ca2f",
     "fichier": "exemple_balance.csv",
     "sha256": "204ec2353933cd5e40f86c258e6be9af892b776c30dc9b5e4c020a7538f9a3ea",
     "encodage": "utf-8",
@@ -2166,13 +2166,28 @@
     }
   },
   "diagnostic": {
-    "perimetre": "un_seul_exercice",
+    "perimetre": "un_ou_deux_exercices",
     "reference_sectorielle": null,
-    "avertissement": "Diagnostic indicatif sur un seul exercice, sans référence sectorielle. Les seuils sont des repères modifiables ; chaque point d'attention est à interpréter avec le contexte de l'entreprise.",
-    "version_diagnostic": "0.1-indicatif",
-    "sha256_regles": "d2e044271859eef93e89f2144015060bdf72db624e96d9d30a4b2ee7f115ee59",
+    "avertissement": "Diagnostic indicatif sur un exercice et, si la balance de l'exercice précédent est fournie, sur son évolution, sans référence sectorielle. Les seuils sont des repères modifiables ; chaque point d'attention est à interpréter avec le contexte de l'entreprise.",
+    "version_diagnostic": "0.2-indicatif",
+    "sha256_regles": "db64642b3dd5153e378f5ce994d96781a0637820a603d8e0c5eae2b12b99ca2f",
     "points_attention": [],
-    "regles_non_evaluees": []
+    "regles_non_evaluees": [
+      {
+        "regle": "BAISSE_TAUX_MARGE_COMMERCIALE",
+        "indicateurs": [
+          "taux_marge_commerciale"
+        ],
+        "motif": "Non évaluée (taux_marge_commerciale) : aucune balance de l'exercice précédent (N−1) fournie."
+      },
+      {
+        "regle": "BAISSE_RESULTAT_NET",
+        "indicateurs": [
+          "resultat_net"
+        ],
+        "motif": "Non évaluée (resultat_net) : aucune balance de l'exercice précédent (N−1) fournie."
+      }
+    ]
   },
   "controles_croises": [
     {

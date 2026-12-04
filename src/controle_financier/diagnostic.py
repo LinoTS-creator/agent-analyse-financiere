@@ -5,6 +5,12 @@ chaque règle compare un ou plusieurs indicateurs à un seuil.
 
 - Indicateurs : les ratios (ratios.CODES_RATIOS) et, en euros, fr, bfre, bfrhe, bfr,
   tresorerie_nette (trésorerie active − trésorerie passive).
+- Mesure d'une condition (lot C2) : « valeur » (par défaut), « variation » (N − N−1, dans
+  l'unité de l'indicateur, en points pour un %) ou « variation_pct » ((N − N−1) ÷ N−1 × 100).
+  Les mesures d'évolution lisent la comparaison N / N−1 (comparaison.py) et acceptent aussi
+  le chiffre d'affaires, la CAF et les SIG (INDICATEURS_RESULTAT). Une règle d'évolution est
+  « non évaluée », avec le motif, sans balance N−1, si la comparaison n'est pas calculée, si
+  une valeur manque, ou, pour variation_pct, si la valeur N−1 est négative ou nulle.
 - Une règle se déclenche si TOUTES ses conditions sont vraies. L'opérateur (<, <=, >, >=)
   décide si l'égalité avec le seuil déclenche la règle.
 - La comparaison porte sur la valeur ARRONDIE à 2 décimales (ROUND_HALF_UP), celle qui est
@@ -30,6 +36,7 @@ from pathlib import Path
 
 from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie
 from controle_financier.bilan import BilanFonctionnel
+from controle_financier.comparaison import LigneComparaison, ResultatComparaison
 from controle_financier.montants import arrondir_centime, montant_en_texte
 from controle_financier.ratios import CODES_RATIOS, UNITES_RATIOS, ResultatRatios
 
@@ -42,15 +49,25 @@ OPERATEURS = {
     ">": lambda v, s: v > s,
     ">=": lambda v, s: v >= s,
 }
+# Indicateurs utilisables seulement avec une mesure d'évolution (codes de comparaison.py et des SIG
+# de config/plan_sig.toml ; un code absent de la comparaison rend la règle « non évaluée »).
+INDICATEURS_RESULTAT = (
+    "chiffre_affaires", "caf", "marge_commerciale", "production_exercice", "valeur_ajoutee",
+    "excedent_brut_exploitation", "resultat_exploitation", "resultat_financier",
+    "resultat_courant_avant_impot", "resultat_exceptionnel", "resultat_net",
+)
+UNITES_EVOLUTION = UNITES | {code: "€" for code in INDICATEURS_RESULTAT}
+MESURES = ("valeur", "variation", "variation_pct")
+CATEGORIES_EVOLUTION = ("chiffre_affaires", "sig", "caf", "bilan_indicateur", "ratio")
 SOLIDITES = ("forte", "moyenne", "fragile")
-PERIMETRES = ("un_seul_exercice",)
+PERIMETRES = ("un_seul_exercice", "un_ou_deux_exercices")
 _FORME_CODE = re.compile(r"[A-Z][A-Z0-9_]*")
 MOTS_INTERDITS = (
     r"\bil faut\b", r"\bvous devez\b", r"\bdoi(?:t|vent)\b", r"recommand", r"conseil",
     r"\bcertainement\b", r"garanti", r"l[ée]gal", r"illicite", r"infraction", r"sanction",
 )
 _INTERDITS = re.compile("|".join(MOTS_INTERDITS), re.IGNORECASE)
-_AFFICHAGE_UNITE = {"%": "%", "années": "ans", "jours": "jours", "€": "€"}
+_AFFICHAGE_UNITE = {"%": "%", "années": "ans", "jours": "jours", "€": "€", "points": "points"}
 
 
 def mots_interdits(texte: str) -> list[str]:
@@ -68,6 +85,12 @@ class Condition:
     indicateur: str
     operateur: str
     seuil: Decimal
+    mesure: str = "valeur"
+
+    @property
+    def nom(self) -> str:
+        """Nom dans les textes : « taux_ebe », « variation_taux_marge_commerciale »…"""
+        return self.indicateur if self.mesure == "valeur" else f"{self.mesure}_{self.indicateur}"
 
 
 @dataclass(frozen=True)
@@ -158,8 +181,12 @@ def charger_regles(chemin: str | Path = DIAGNOSTIC_PAR_DEFAUT) -> ResultatRegles
             brutes = []
         for c in brutes:
             indicateur, operateur, seuil = c.get("indicateur"), c.get("operateur"), c.get("seuil")
-            if indicateur not in UNITES:
-                erreurs.append(_invalide(f"{ou} : indicateur « {indicateur} » inconnu."))
+            mesure = c.get("mesure", "valeur")
+            if mesure not in MESURES:
+                erreurs.append(_invalide(f"{ou} : mesure « {mesure} » inconnue (attendu : {', '.join(MESURES)})."))
+            if indicateur not in (UNITES if mesure == "valeur" else UNITES_EVOLUTION):
+                erreurs.append(_invalide(f"{ou} : indicateur « {indicateur} » inconnu"
+                                         + (" pour la mesure « valeur »." if indicateur in UNITES_EVOLUTION else ".")))
             if operateur not in OPERATEURS:
                 erreurs.append(_invalide(f"{ou} : opérateur « {operateur} » inconnu (attendu : {', '.join(OPERATEURS)})."))
             try:
@@ -168,12 +195,15 @@ def charger_regles(chemin: str | Path = DIAGNOSTIC_PAR_DEFAUT) -> ResultatRegles
                 valeur_seuil = None
             if valeur_seuil is None or not valeur_seuil.is_finite():
                 erreurs.append(_invalide(f'{ou} : le seuil « {seuil} » doit être un texte décimal, ex. "60".'))
-            if indicateur in [x.indicateur for x in conditions]:
-                erreurs.append(_invalide(f"{ou} : l'indicateur « {indicateur} » figure dans deux conditions."))
-            conditions.append(Condition(indicateur, operateur, valeur_seuil))
+            condition = Condition(indicateur, operateur, valeur_seuil, mesure)
+            if condition.nom in [x.nom for x in conditions]:
+                erreurs.append(_invalide(f"{ou} : l'indicateur « {indicateur} » figure dans deux conditions "
+                                         "avec la même mesure."))
+            conditions.append(condition)
 
         textes = {cle: _texte(r, cle, ou, erreurs) for cle in ("libelle", "justification", "constat", "piste")}
-        permis = {c.indicateur for c in conditions} | {f"seuil_{c.indicateur}" for c in conditions}
+        permis = {c.nom for c in conditions} | {f"seuil_{c.nom}" for c in conditions}
+        permis |= {f"{x}_{c.indicateur}" for c in conditions if c.mesure != "valeur" for x in ("n", "n_1")}
         for cle in ("constat", "piste"):
             try:
                 champs = {nom for _, nom, _, _ in string.Formatter().parse(textes[cle]) if nom is not None}
@@ -214,10 +244,13 @@ def nombre_en_texte(valeur: Decimal, unite: str, decimales: bool = True) -> str:
 @dataclass(frozen=True)
 class ConditionEvaluee:
     indicateur: str
-    valeur: Decimal                  # valeur arrondie (affichée)
+    valeur: Decimal                  # valeur arrondie (affichée) de la mesure
     operateur: str
     seuil: Decimal
-    unite: str
+    unite: str                       # unité de la mesure (points pour la variation d'un %)
+    mesure: str = "valeur"
+    n: Decimal | None = None         # valeurs N et N−1 (mesures d'évolution seulement)
+    n_1: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -261,8 +294,8 @@ class Diagnostic:
                     "libelle": p.libelle,
                     "solidite": p.solidite,
                     "conditions": [
-                        {"indicateur": c.indicateur, "valeur": montant_en_texte(c.valeur), "operateur": c.operateur,
-                         "seuil": montant_en_texte(c.seuil), "unite": c.unite}
+                        {"indicateur": c.indicateur, "mesure": c.mesure, "valeur": montant_en_texte(c.valeur),
+                         "operateur": c.operateur, "seuil": montant_en_texte(c.seuil), "unite": c.unite}
                         for c in p.conditions
                     ],
                     "constat": p.constat,
@@ -288,11 +321,42 @@ def indicateurs(bilan: BilanFonctionnel, ratios: ResultatRatios) -> dict[str, De
     return resultat
 
 
+def _lignes_evolution(comparaison: ResultatComparaison) -> dict[str, LigneComparaison]:
+    return {x.code: x for x in comparaison.lignes if x.categorie in CATEGORIES_EVOLUTION}
+
+
+def _evaluer_condition(
+    c: Condition, valeurs: dict[str, Decimal | None], comparaison: ResultatComparaison | None,
+) -> tuple[ConditionEvaluee | None, str | None]:
+    """(condition évaluée, None) ou (None, motif de non-évaluation)."""
+    if c.mesure == "valeur":
+        valeur = valeurs[c.indicateur]
+        if valeur is None:
+            return None, "indicateur non calculable : dénominateur nul ou négatif"
+        return ConditionEvaluee(c.indicateur, valeur, c.operateur, c.seuil, UNITES[c.indicateur]), None
+    if comparaison is None:
+        return None, "aucune balance de l'exercice précédent (N−1) fournie"
+    if not comparaison.calculee:
+        return None, f"comparaison N / N−1 non calculée ({comparaison.raison})"
+    ligne = _lignes_evolution(comparaison).get(c.indicateur)
+    if ligne is None or ligne.variation is None:
+        return None, "valeur N ou N−1 absente"
+    if c.mesure == "variation_pct":
+        if ligne.n_1 <= 0:
+            return None, (f"variation en % non interprétable : valeur N−1 négative ou nulle "
+                          f"({nombre_en_texte(ligne.n_1, UNITES_EVOLUTION[c.indicateur])})")
+        valeur, unite = arrondir_centime(ligne.variation_pct), "%"
+    else:
+        valeur, unite = arrondir_centime(ligne.variation), ligne.unite_variation
+    return ConditionEvaluee(c.indicateur, valeur, c.operateur, c.seuil, unite, c.mesure, ligne.n, ligne.n_1), None
+
+
 def evaluer_diagnostic(
     regles: ReglesDiagnostic,
     bilan: BilanFonctionnel,
     ratios: ResultatRatios,
     anomalies_precedentes: tuple[Anomalie, ...] = (),
+    comparaison: ResultatComparaison | None = None,
 ) -> Diagnostic:
     toutes = tuple(anomalies_precedentes) + bilan.anomalies + ratios.anomalies
     if any(a.gravite is Gravite.BLOQUANTE for a in toutes):
@@ -306,23 +370,26 @@ def evaluer_diagnostic(
     points: list[PointAttention] = []
     non_evaluees: list[RegleNonEvaluee] = []
     for regle in regles.regles:
-        manquants = tuple(c.indicateur for c in regle.conditions if valeurs[c.indicateur] is None)
+        evaluees = [(c, *_evaluer_condition(c, valeurs, comparaison)) for c in regle.conditions]
+        manquants = tuple(c.indicateur for c, ev, _ in evaluees if ev is None)
         if manquants:
-            non_evaluees.append(RegleNonEvaluee(
-                regle.code, manquants,
-                f"Indicateur non calculable ({', '.join(manquants)}) : dénominateur nul ou négatif.",
-            ))
+            if all(c.mesure == "valeur" for c, ev, _ in evaluees if ev is None):
+                motif = f"Indicateur non calculable ({', '.join(manquants)}) : dénominateur nul ou négatif."
+            else:
+                motifs = list(dict.fromkeys(m for _, ev, m in evaluees if ev is None))
+                motif = f"Non évaluée ({', '.join(manquants)}) : {' ; '.join(motifs)}."
+            non_evaluees.append(RegleNonEvaluee(regle.code, manquants, motif))
             continue
-        if not all(OPERATEURS[c.operateur](valeurs[c.indicateur], c.seuil) for c in regle.conditions):
+        conditions = tuple(ev for _, ev, _ in evaluees)
+        if not all(OPERATEURS[c.operateur](c.valeur, c.seuil) for c in conditions):
             continue
-        conditions = tuple(
-            ConditionEvaluee(c.indicateur, valeurs[c.indicateur], c.operateur, c.seuil, UNITES[c.indicateur])
-            for c in regle.conditions
-        )
         champs = {}
-        for c in conditions:
-            champs[c.indicateur] = nombre_en_texte(c.valeur, c.unite)
-            champs[f"seuil_{c.indicateur}"] = nombre_en_texte(c.seuil, c.unite, decimales=False)
+        for c, ev, _ in evaluees:
+            champs[c.nom] = nombre_en_texte(ev.valeur, ev.unite)
+            champs[f"seuil_{c.nom}"] = nombre_en_texte(ev.seuil, ev.unite, decimales=False)
+            if c.mesure != "valeur":
+                champs[f"n_{c.indicateur}"] = nombre_en_texte(ev.n, UNITES_EVOLUTION[c.indicateur])
+                champs[f"n_1_{c.indicateur}"] = nombre_en_texte(ev.n_1, UNITES_EVOLUTION[c.indicateur])
         points.append(PointAttention(
             regle.code, regle.libelle, regle.solidite, conditions,
             regle.constat.format(**champs), regle.piste.format(**champs),

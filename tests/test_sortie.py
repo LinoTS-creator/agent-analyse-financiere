@@ -156,7 +156,7 @@ def test_meta_complete(tmp_path):
         "referentiel": "PCG_historique",
         "version_configuration": version_config,
         "sha256_configuration": hashlib.sha256(CONFIG.read_bytes()).hexdigest(),  # ajouté (correction 3)
-        "version_diagnostic": "0.1-indicatif",                                   # JSON 1.2 (validé)
+        "version_diagnostic": "0.2-indicatif",                                   # lot C2 : règles d'évolution
         "sha256_diagnostic": hashlib.sha256((RACINE / "config" / "diagnostic.toml").read_bytes()).hexdigest(),
         "fichier": "balance.csv",
         "sha256": hashlib.sha256(chemin.read_bytes()).hexdigest(),

@@ -92,11 +92,24 @@ def emprunt(montant):
 # ==========================================================================
 
 
-def test_fichier_reel_valide_douze_regles():
+# Lot C2 (plan validé) : deux règles d'évolution s'ajoutent aux 12 règles sur un exercice ;
+# version 0.1 → 0.2, périmètre « un_seul_exercice » → « un_ou_deux_exercices ».
+# Sans balance N−1 (cas de ce fichier de tests), elles sont « non évaluées », avec le motif.
+REGLES_EVOLUTION = ("BAISSE_TAUX_MARGE_COMMERCIALE", "BAISSE_RESULTAT_NET")
+MOTIF_SANS_N_1 = "aucune balance de l'exercice précédent (N−1) fournie"
+
+
+def sans_evolution(regles_non_evaluees):
+    """Règles non évaluées hors règles d'évolution (toujours non évaluées sans balance N−1)."""
+    return [r for r in regles_non_evaluees if r.regle not in REGLES_EVOLUTION]
+
+
+def test_fichier_reel_valide_quatorze_regles():
     r = charger_regles()
     assert r.anomalies == ()
-    assert len(REGLES.regles) == 12
-    assert (REGLES.version, REGLES.perimetre) == ("0.1-indicatif", "un_seul_exercice")
+    assert len(REGLES.regles) == 14                                     # 12 + 2 règles d'évolution (lot C2)
+    assert tuple(x.code for x in REGLES.regles[-2:]) == REGLES_EVOLUTION
+    assert (REGLES.version, REGLES.perimetre) == ("0.2-indicatif", "un_ou_deux_exercices")
     assert REGLES.sha256 == hashlib.sha256(DIAGNOSTIC_PAR_DEFAUT.read_bytes()).hexdigest()
 
 
@@ -117,7 +130,9 @@ def test_solidites_des_regles():
     assert solidite["PERSONNEL_VA_ELEVEE"] == solidite["ROTATION_STOCKS_MARCHANDISES_LENTE"] == "fragile"
     assert solidite["DELAI_CLIENTS_ELEVE"] == solidite["DELAI_FOURNISSEURS_ELEVE"] == "moyenne"
     assert solidite["TRESORERIE_NETTE_NEGATIVE"] == solidite["FR_NEGATIF_BFR_POSITIF"] == "forte"
-    assert [c for c, s in solidite.items() if s == "fragile"] == ["PERSONNEL_VA_ELEVEE", "ROTATION_STOCKS_MARCHANDISES_LENTE"]
+    assert solidite["BAISSE_RESULTAT_NET"] == "moyenne"                  # lot C2
+    assert [c for c, s in solidite.items() if s == "fragile"] == [
+        "PERSONNEL_VA_ELEVEE", "ROTATION_STOCKS_MARCHANDISES_LENTE", "BAISSE_TAUX_MARGE_COMMERCIALE"]   # lot C2
 
 
 @pytest.mark.parametrize("avant, apres, extrait", [
@@ -132,7 +147,7 @@ def test_solidites_des_regles():
     ('solidite = "fragile"\njustification = "Un trimestre', 'solidite = "faible"\njustification = "Un trimestre', "solidite = « faible » inconnue"),
     ('au-delà de {seuil_delai_clients}', 'au-delà de {seuil}', "cite {seuil}"),
     ('code = "PERTE"', 'code = "EBE_NEGATIF"', "code défini deux fois"),
-    ('perimetre = "un_seul_exercice"', 'perimetre = "plusieurs_exercices"', "perimetre = « plusieurs_exercices » inconnu"),
+    ('perimetre = "un_ou_deux_exercices"', 'perimetre = "plusieurs_exercices"', "perimetre = « plusieurs_exercices » inconnu"),
     ('conditions = [{ indicateur = "taux_ebe", operateur = "<", seuil = "0" }]', 'conditions = []', "liste non vide"),
 ])
 def test_fichier_de_regles_invalide_refuse(tmp_path, avant, apres, extrait):
@@ -190,7 +205,9 @@ def test_vocabulaire_de_la_sortie_et_les_douze_regles_couvertes():
         d = diag(lignes)
         vues |= set(declenchees(d))
         assert mots_interdits(vers_json(d.vers_dict())) == [], nom
-    assert vues == {r.code for r in REGLES.regles}                   # chaque règle a été déclenchée au moins une fois
+    # Chaque règle sur un exercice a été déclenchée au moins une fois ; les règles d'évolution
+    # le sont dans test_diagnostic_evolution.py (elles demandent une balance N−1) — lot C2.
+    assert vues == {r.code for r in REGLES.regles} - set(REGLES_EVOLUTION)
 
 
 # ==========================================================================
@@ -202,7 +219,10 @@ def test_exemple_du_plan_aucun_point_d_attention():
     # FR 33 800 > 0 ; TN 28 100 > 0 ; personnel / VA 70,59 ≤ 80 ; rotation 87,80 ≤ 90 ; capacité 2,07 ≤ 3 ;
     # autonomie 65,24 ≥ 50 ; délais 43,20 et 54,96 ≤ 60 ; taux positifs.
     d = diag(BALANCE_BILAN)
-    assert (d.calcule, d.raison, d.points_attention, d.regles_non_evaluees) == (True, None, (), ())
+    assert (d.calcule, d.raison, d.points_attention, sans_evolution(d.regles_non_evaluees)) == (True, None, (), [])
+    # Lot C2 : sans balance N−1, seules les deux règles d'évolution sont non évaluées, avec le motif.
+    assert [(r.regle, MOTIF_SANS_N_1 in r.motif) for r in d.regles_non_evaluees] == \
+        [(code, True) for code in REGLES_EVOLUTION]
 
 
 def test_fr_negatif_avec_bfr_positif_declenche_et_cite_les_deux():
@@ -255,8 +275,8 @@ def test_marge_commerciale_negative():
 def test_ratio_non_calculable_regle_non_evaluee_avec_motif():
     # CAF −15 500 : capacité de remboursement null → règle non évaluée, pas ignorée en silence.
     d = diag(PERSONNEL_EN_PLUS)
-    assert [(r.regle, r.indicateurs) for r in d.regles_non_evaluees] == \
-        [("CAPACITE_REMBOURSEMENT_ELEVEE", ("capacite_remboursement",))]
+    assert [(r.regle, r.indicateurs) for r in sans_evolution(d.regles_non_evaluees)] == \
+        [("CAPACITE_REMBOURSEMENT_ELEVEE", ("capacite_remboursement",))]                 # lot C2 : hors évolution
     assert "non calculable" in d.regles_non_evaluees[0].motif
     assert {"EBE_NEGATIF", "PERTE", "CAF_NEGATIVE"} <= set(declenchees(d))
 
@@ -336,10 +356,10 @@ def test_forme_de_la_sortie():
     sortie = diag(FR_NEGATIF).vers_dict()
     assert list(sortie) == ["perimetre", "reference_sectorielle", "avertissement", "version_diagnostic",
                             "sha256_regles", "points_attention", "regles_non_evaluees"]
-    assert (sortie["perimetre"], sortie["reference_sectorielle"]) == ("un_seul_exercice", None)
-    assert sortie["points_attention"][0]["conditions"] == [
-        {"indicateur": "fr", "valeur": "-4200.00", "operateur": "<", "seuil": "0.00", "unite": "€"},
-        {"indicateur": "bfr", "valeur": "5700.00", "operateur": ">", "seuil": "0.00", "unite": "€"},
+    assert (sortie["perimetre"], sortie["reference_sectorielle"]) == ("un_ou_deux_exercices", None)   # lot C2
+    assert sortie["points_attention"][0]["conditions"] == [                 # lot C2 : champ « mesure » ajouté
+        {"indicateur": "fr", "mesure": "valeur", "valeur": "-4200.00", "operateur": "<", "seuil": "0.00", "unite": "€"},
+        {"indicateur": "bfr", "mesure": "valeur", "valeur": "5700.00", "operateur": ">", "seuil": "0.00", "unite": "€"},
     ]
 
 

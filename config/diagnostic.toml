@@ -17,12 +17,19 @@
 #                 ARRONDIE à 2 décimales, celle qui est affichée.
 #   constat, piste  textes ; {indicateur} est remplacé par la valeur, {seuil_indicateur} par
 #                 le seuil.
-# Indicateurs : les codes des ratios, et fr, bfre, bfrhe, bfr, tresorerie_nette (en euros).
+#   mesure        facultative (lot C2) : valeur (par défaut) | variation (N − N−1, en points pour
+#                 un ratio en %) | variation_pct ((N − N−1) ÷ N−1 × 100). Les mesures d'évolution
+#                 demandent la balance N−1 (option --precedente) ; sans elle, la règle est « non
+#                 évaluée » avec le motif. variation_pct n'est évaluée que si la valeur N−1 est
+#                 strictement positive. Dans les textes : {variation_<indicateur>} ou
+#                 {variation_pct_<indicateur>}, {seuil_…}, {n_<indicateur>} et {n_1_<indicateur>}.
+# Indicateurs : les codes des ratios, et fr, bfre, bfrhe, bfr, tresorerie_nette (en euros) ;
+# avec une mesure d'évolution, aussi chiffre_affaires, caf et les codes des SIG.
 # Vocabulaire : jamais d'injonction, de promesse ni d'appréciation juridique (contrôlé par le chargeur).
 
-version_diagnostic = "0.1-indicatif"
-perimetre = "un_seul_exercice"
-avertissement = "Diagnostic indicatif sur un seul exercice, sans référence sectorielle. Les seuils sont des repères modifiables ; chaque point d'attention est à interpréter avec le contexte de l'entreprise."
+version_diagnostic = "0.2-indicatif"
+perimetre = "un_ou_deux_exercices"
+avertissement = "Diagnostic indicatif sur un exercice et, si la balance de l'exercice précédent est fournie, sur son évolution, sans référence sectorielle. Les seuils sont des repères modifiables ; chaque point d'attention est à interpréter avec le contexte de l'entreprise."
 
 [[regles]]
 code = "FR_NEGATIF_BFR_POSITIF"
@@ -134,3 +141,23 @@ justification = "Un trimestre de stock. Seuil très dépendant du secteur."
 conditions = [{ indicateur = "rotation_stocks_marchandises", operateur = ">", seuil = "90" }]
 constat = "Le stock moyen de marchandises représente {rotation_stocks_marchandises} d'achats consommés, au-delà de {seuil_rotation_stocks_marchandises}."
 piste = "Examiner l'ancienneté des articles en stock et les éventuelles dépréciations."
+
+# ------------------------------------------------- règles d'évolution (lot C2)
+
+[[regles]]
+code = "BAISSE_TAUX_MARGE_COMMERCIALE"
+libelle = "Baisse du taux de marge commerciale"
+solidite = "fragile"
+justification = "Repère indicatif : une baisse de plus de 2 points d'un exercice à l'autre peut traduire une hausse des prix d'achat non répercutée sur les prix de vente, ou un changement de la composition des ventes. Seuil très dépendant du secteur."
+conditions = [{ indicateur = "taux_marge_commerciale", mesure = "variation", operateur = "<", seuil = "-2" }]
+constat = "Le taux de marge commerciale passe de {n_1_taux_marge_commerciale} à {n_taux_marge_commerciale}, soit une variation de {variation_taux_marge_commerciale}, au-delà du repère de {seuil_variation_taux_marge_commerciale}."
+piste = "Comparer l'évolution des prix d'achat et des prix de vente, et la composition des ventes, entre les deux exercices."
+
+[[regles]]
+code = "BAISSE_RESULTAT_NET"
+libelle = "Forte baisse du résultat net"
+solidite = "moyenne"
+justification = "Repère indicatif : un résultat net en baisse de plus de moitié d'un exercice à l'autre. Évaluée seulement si le résultat de l'exercice précédent est strictement positif : sinon, le pourcentage de variation n'est pas interprétable."
+conditions = [{ indicateur = "resultat_net", mesure = "variation_pct", operateur = "<", seuil = "-50" }]
+constat = "Le résultat net passe de {n_1_resultat_net} à {n_resultat_net}, soit une variation de {variation_pct_resultat_net}, au-delà du repère de {seuil_variation_pct_resultat_net}."
+piste = "Situer la baisse dans la cascade des soldes intermédiaires de gestion : exploitation, résultat financier, résultat exceptionnel, impôt."

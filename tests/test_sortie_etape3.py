@@ -59,7 +59,9 @@ def test_exemple_sortie_valeurs_calculees_a_la_main():
     assert b["tresorerie_nette"] == {"par_fr_moins_bfr": "28100.00", "par_tresorerie_active_moins_passive": "28100.00"}
     assert [r["ratios"][c]["valeur"] for c in r["ratios"]] == [
         "41.43", "14.16", "70.59", "29.75", "9.84", "11.60", "65.24", "2.07", "43.20", "54.96", "87.80", "93.10"]
-    assert (r["diagnostic"]["points_attention"], r["diagnostic"]["regles_non_evaluees"]) == ([], [])
+    # Lot C2 : sans balance N−1, seules les deux règles d'évolution sont non évaluées.
+    assert (r["diagnostic"]["points_attention"], [x["regle"] for x in r["diagnostic"]["regles_non_evaluees"]]) == \
+        ([], ["BAISSE_TAUX_MARGE_COMMERCIALE", "BAISSE_RESULTAT_NET"])
     tn = r["controles_croises"][2]
     assert (tn["code"], tn["statut"], tn["attendu"], tn["obtenu"], tn["ecart"]) == \
         ("tresorerie_nette", "conforme", "28100.00", "28100.00", "0.00")
@@ -111,7 +113,8 @@ def test_ratio_non_calculable_dans_les_anomalies_et_regle_non_evaluee(tmp_path):
     assert [(x["identifiant"], x["gravite"], x["action_suggeree"]["type"]) for x in a] == [
         ("RATIO_NON_CALCULABLE:-:capacite_remboursement", "information", "AUCUNE")]
     assert r["ratios"]["capacite_remboursement"]["valeur"] is None
-    assert [x["regle"] for x in r["diagnostic"]["regles_non_evaluees"]] == ["CAPACITE_REMBOURSEMENT_ELEVEE"]
+    assert [x["regle"] for x in r["diagnostic"]["regles_non_evaluees"]] == [          # lot C2 : + 2 règles d'évolution
+        "CAPACITE_REMBOURSEMENT_ELEVEE", "BAISSE_TAUX_MARGE_COMMERCIALE", "BAISSE_RESULTAT_NET"]
 
 
 def test_configuration_sans_bilan_signalee_et_tout_a_null(tmp_path):
