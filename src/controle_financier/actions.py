@@ -63,6 +63,10 @@ CATALOGUE_ACTIONS: dict[str, TypeAction] = {
     "RATIO_NON_CALCULABLE":        TypeAction.AUCUNE,
     "RATIOS_NON_CONFIGURES":       TypeAction.AUCUNE,
     "SOLDE_ANORMAL":               TypeAction.VERIFIER_SAISIE,
+    # Tableau de financement (lot F1) : données saisies par un humain dans le fichier d'informations
+    "INFORMATIONS_INVALIDES":      TypeAction.VERIFIER_SAISIE,
+    "TABLEAU_FINANCEMENT_ECART":   TypeAction.VERIFIER_SAISIE,
+    "REMBOURSEMENT_NEGATIF":       TypeAction.VERIFIER_SAISIE,
     # Contrôles croisés, outil
     "ECART_CONTROLE_CROISE":       TypeAction.ESCALADER,
     "ERREUR_INTERNE":              TypeAction.ESCALADER,

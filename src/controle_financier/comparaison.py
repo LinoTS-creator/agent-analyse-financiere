@@ -27,6 +27,7 @@ Fonction pure : aucune lecture de fichier, aucune date.
 from dataclasses import dataclass
 from decimal import Decimal
 
+from controle_financier.balance import Balance
 from controle_financier.bilan import BilanFonctionnel
 from controle_financier.caf import ResultatCAF
 from controle_financier.configuration import Configuration
@@ -77,6 +78,7 @@ class Exercice:
     caf: ResultatCAF | None
     bilan: BilanFonctionnel | None
     ratios: ResultatRatios | None
+    balance: Balance | None = None          # pour le tableau de financement (lot F1)
 
 
 def variation_pourcentage(n: Decimal, n_1: Decimal) -> Decimal | None:

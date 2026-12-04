@@ -1,7 +1,7 @@
 # =============================================================================
 # plan_sig.toml — Rattachement des comptes aux soldes intermédiaires de gestion
 # =============================================================================
-# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3 ; version 0.8 : postes des ratios dans [bilan], section [ratios] ; version 0.9 : table [ratios.elements] ; version 1.0 : validée sur le sujet DCG 2023 UE6, cas MARINE SERVICES, voir tests/test_reference_dcg2023.py).
+# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3 ; version 0.8 : postes des ratios dans [bilan], section [ratios] ; version 0.9 : table [ratios.elements] ; version 1.0 : validée sur le sujet DCG 2023 UE6, cas MARINE SERVICES, voir tests/test_reference_dcg2023.py ; version 1.1 : section [tableau_financement], partie 1, lot F1).
 #
 # Comment lire ce fichier
 # -----------------------
@@ -28,7 +28,7 @@
 # =============================================================================
 
 referentiel = "PCG_historique"          # PCG avant règlement ANC 2022-06 (avec 79 et 675/775). Une config "ANC_2022_06" pourra être ajoutée plus tard.
-version_configuration = "1.0" # Validée sur le sujet DCG 2023 UE6 (tests/test_reference_dcg2023.py).
+version_configuration = "1.1" # 1.0 validée sur le sujet DCG 2023 UE6 ; 1.1 : section [tableau_financement] (lot F1).
 
 [regles]
 classes_a_classer = ["6", "7"]                        # Classes dont chaque compte DOIT être rattaché à une rubrique.
@@ -776,3 +776,34 @@ valeur_ajoutee = "valeur_ajoutee"                             # SIG
 ebe = "excedent_brut_exploitation"                            # SIG
 resultat_net = "resultat_net"                                 # SIG
 caf = "soustractive"                                          # méthode de CAF (égale à l'additive si le contrôle est conforme)
+
+
+# =============================================================================
+# TABLEAU DE FINANCEMENT, partie 1 (lot F1) — lu par controle_financier/financement.py
+# =============================================================================
+# Section facultative : sans elle, le tableau de financement n'est pas calculé.
+# Il faut aussi deux balances (N et N−1) et le fichier d'informations complémentaires.
+#
+# postes_immobilisations : postes du bilan fonctionnel (emplois stables, valeurs BRUTES) dont la
+#   variation contrôle les acquisitions : variation brute = acquisitions − valeur brute cédée.
+# Listes de racines : somme des soldes de leurs comptes (débit − crédit), dans la balance ;
+#   les comptes de capitaux propres et de produits étant créditeurs, le signe est inversé.
+#   capital                 augmentation de capital = variation de (101 + 104 + 108 − 109)
+#                           − incorporations de réserves au capital (informations) ;
+#   reserves, report_a_nouveau, resultat_en_instance
+#                           distributions = résultat N−1 − variation des réserves − variation du
+#                           report à nouveau − variation du 12 − incorporations de réserves ;
+#   subventions_investissement, quote_part_subventions
+#                           subventions reçues = variation des subventions nettes (13) + 777 de N ;
+#   produits_cession        contrôle : prix de cession incorporelles + corporelles ≤ solde du 775.
+# Les dettes financières stables sont les postes [bilan] postes_dettes_financieres.
+
+[tableau_financement]
+postes_immobilisations = { incorporelles = "immobilisations_incorporelles", corporelles = "immobilisations_corporelles", financieres = "immobilisations_financieres" }
+capital = ["101", "104", "108", "109"]        # 109 capital souscrit non appelé (débiteur) en déduction
+reserves = ["106"]
+report_a_nouveau = ["11"]
+resultat_en_instance = ["12"]
+subventions_investissement = ["13"]           # 139 (débiteur) en déduction : montant net
+quote_part_subventions = ["777"]
+produits_cession = ["775"]

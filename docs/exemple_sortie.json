@@ -1,17 +1,18 @@
 {
   "meta": {
-    "version_format": "1.3",
+    "version_format": "1.4",
     "version_outil": "0.1.0",
     "referentiel": "PCG_historique",
-    "version_configuration": "1.0",
-    "sha256_configuration": "5461f8533f4d9f11530505bff7ddf6acde44ed650efb911c9a5cb75a01146600",
+    "version_configuration": "1.1",
+    "sha256_configuration": "ea60627daa3b096ad3148b704c7fe77c3e508f6d85cb932a988145f1b81ddfc4",
     "version_diagnostic": "0.2-indicatif",
     "sha256_diagnostic": "db64642b3dd5153e378f5ce994d96781a0637820a603d8e0c5eae2b12b99ca2f",
     "fichier": "exemple_balance.csv",
     "sha256": "204ec2353933cd5e40f86c258e6be9af892b776c30dc9b5e4c020a7538f9a3ea",
     "encodage": "utf-8",
     "date_execution": "2026-01-15T09:00:00+01:00",
-    "balance_precedente": null
+    "balance_precedente": null,
+    "informations_complementaires": null
   },
   "statut_global": "ok",
   "equilibre": {
@@ -2219,6 +2220,7 @@
     }
   ],
   "comparaison": null,
+  "tableau_financement": null,
   "anomalies": [],
   "exercice_precedent": null
 }

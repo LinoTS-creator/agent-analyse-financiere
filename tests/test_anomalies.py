@@ -41,6 +41,9 @@ CODES_AVERTISSEMENT_VALIDES = {
     "MONTANT_NEGATIF",
     "SOLDE_ANORMAL",
     "SOLDE_COMPTE_12",
+    "INFORMATIONS_INVALIDES",      # lot F1 (plan validé) : fichier d'informations complémentaires
+    "TABLEAU_FINANCEMENT_ECART",   # lot F1 : contrôle du tableau de financement en écart
+    "REMBOURSEMENT_NEGATIF",       # lot F1 : remboursement négatif signalé
 }
 CODES_INFORMATION_VALIDES = {"LIGNE_A_ZERO", "COMPTE_NON_CLASSE_SOLDE_NUL",
                              "COMPTE_BILAN_NON_CLASSE_SOLDE_NUL",          # étape 3, lot A

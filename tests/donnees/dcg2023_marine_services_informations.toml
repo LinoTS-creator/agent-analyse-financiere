@@ -1,0 +1,26 @@
+# Informations complémentaires du sujet DCG 2023 UE6, cas MARINE SERVICES (exercice 2022).
+# Sources : document 5 (opérations de l'exercice) et document 6 (tableau de financement).
+version_informations = "1"
+
+[financement]
+nouveaux_emprunts = "360000"             # document 5 : emprunts souscrits en 2022
+dividendes_mis_en_paiement = "20000"     # document 6 ; contrôlé contre les balances
+
+[immobilisations.incorporelles]
+acquisitions = "45000"                   # document 6
+prix_cession = "0"                       # document 6
+valeur_brute_cedee = "0"                 # aucune cession incorporelle
+
+[immobilisations.corporelles]
+acquisitions = "202000"                  # document 6
+prix_cession = "12800"                   # document 6 (= produits de cession, 775)
+# valeur_brute_cedee : absente du sujet, contrôle « non vérifiable »
+
+[immobilisations.financieres]
+acquisitions = "13500"                   # document 6
+cessions_ou_reductions = "7500"          # document 6
+valeur_brute_cedee = "7500"              # réductions à leur valeur d'origine
+
+[effets_escomptes_non_echus]             # document 5 (utilisé au lot F2)
+n = "20000"
+n_1 = "0"

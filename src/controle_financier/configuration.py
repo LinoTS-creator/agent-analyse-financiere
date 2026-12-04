@@ -107,6 +107,19 @@ class ParametresRatios:
     racines: dict[str, tuple[str, ...]]      # clé de LISTES_RATIOS → racines
 
 
+NATURES_IMMOBILISATIONS = ("incorporelles", "corporelles", "financieres")
+LISTES_FINANCEMENT = {
+    "capital": "1", "reserves": "1", "report_a_nouveau": "1", "resultat_en_instance": "1",
+    "subventions_investissement": "1", "quote_part_subventions": "7", "produits_cession": "7",
+}
+
+
+@dataclass(frozen=True)
+class ParametresFinancement:
+    postes_immobilisations: dict[str, str]   # nature → poste du bilan (emplois stables)
+    racines: dict[str, tuple[str, ...]]      # clé de LISTES_FINANCEMENT → racines
+
+
 @dataclass(frozen=True)
 class Configuration:
     referentiel: str
@@ -130,6 +143,8 @@ class Configuration:
     postes_dettes_financieres: tuple[str, ...] = ()     # postes des dettes financières stables
     # Ratios (section [ratios], facultative : None si absente)
     ratios: ParametresRatios | None = None
+    # Tableau de financement (section [tableau_financement], facultative : None si absente)
+    tableau_financement: ParametresFinancement | None = None
 
     def racine_du_compte(self, numero_compte: str) -> str | None:
         """Racine la plus longue de la configuration qui correspond au compte, ou None."""
@@ -341,6 +356,7 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
     classes_gestion = tuple(regles.get("classes_a_classer", []))
     bilan = _lire_bilan(donnees.get("bilan"), classes_gestion, set(codes_sig), index_racines, erreurs)
     ratios = _lire_ratios(donnees.get("ratios"), bilan, classes_gestion, set(utilisables), set(codes_sig), erreurs)
+    financement = _lire_tableau_financement(donnees.get("tableau_financement"), bilan, erreurs)
 
     if erreurs:
         return ResultatConfiguration(None, tuple(erreurs))
@@ -361,6 +377,7 @@ def charger_configuration(chemin: str | Path) -> ResultatConfiguration:
             cibles_ventilation=cibles_ventilation,
             **bilan,
             ratios=ratios,
+            tableau_financement=financement,
         ),
         (),
     )
@@ -479,6 +496,50 @@ def _lire_bilan(brut, classes_gestion: tuple[str, ...], codes_sig: set[str], ind
         "index_racines_bilan": index, "poste_capitaux_propres": poste_cp,
         "postes_dettes_financieres": tuple(postes_df),
     }
+
+
+def _lire_tableau_financement(brut, bilan: dict, erreurs: list[Anomalie]) -> ParametresFinancement | None:
+    """Section [tableau_financement] (facultative). Exige la section [bilan]."""
+    if brut is None:
+        return None
+    if not isinstance(brut, dict):
+        erreurs.append(_invalide("[tableau_financement] doit être une table."))
+        return None
+    nombre = len(erreurs)
+    if not bilan:
+        erreurs.append(_invalide("[tableau_financement] exige la section [bilan]."))
+    for cle in sorted(set(brut) - set(LISTES_FINANCEMENT) - {"postes_immobilisations"}):
+        erreurs.append(_invalide(f"[tableau_financement] : clé « {cle} » inconnue."))
+    postes = brut.get("postes_immobilisations")
+    postes_bilan = bilan.get("postes_bilan", {})
+    if not isinstance(postes, dict) or set(postes) != set(NATURES_IMMOBILISATIONS):
+        erreurs.append(_invalide("[tableau_financement] postes_immobilisations doit associer exactement "
+                                 f"{', '.join(NATURES_IMMOBILISATIONS)} à un poste du bilan."))
+        postes = {}
+    for nature, code in postes.items():
+        if code not in postes_bilan:
+            erreurs.append(_invalide(f"[tableau_financement] {nature} = « {code} » n'est pas un poste de bilan du fichier."))
+        elif postes_bilan[code].masse != "emplois_stables":
+            erreurs.append(_invalide(f"[tableau_financement] {nature} : le poste « {code} » n'est pas en emplois stables."))
+    racines: dict[str, tuple[str, ...]] = {}
+    for cle, classe in LISTES_FINANCEMENT.items():
+        liste = brut.get(cle)
+        if not isinstance(liste, list) or not liste or not all(isinstance(r, str) and _FORME_RACINE.fullmatch(r) for r in liste):
+            erreurs.append(_invalide(f'[tableau_financement] {cle} doit être une liste non vide de racines, ex. ["106"].'))
+            continue
+        for r in liste:
+            if not r.startswith(classe):
+                erreurs.append(_invalide(f"[tableau_financement] {cle} : la racine {r} n'est pas de la classe {classe}."))
+            for autre in liste:
+                if r != autre and autre.startswith(r):
+                    erreurs.append(_invalide(
+                        f"[tableau_financement] {cle} : la racine {autre} est comprise dans {r} (compte compté deux fois)."))
+        if len(set(liste)) != len(liste):
+            erreurs.append(_invalide(f"[tableau_financement] {cle} : une racine figure deux fois."))
+        racines[cle] = tuple(liste)
+    if len(erreurs) > nombre:
+        return None
+    return ParametresFinancement(dict(postes), racines)
 
 
 def _lire_ratios(brut, bilan: dict, classes_gestion: tuple[str, ...], rubriques: set[str], codes_sig: set[str],

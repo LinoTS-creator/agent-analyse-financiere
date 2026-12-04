@@ -102,6 +102,8 @@ python -m controle_financier balance.csv -o resultat.json
 | Option | Rôle |
 |---|---|
 | `-o fichier.json` | fichier JSON à écrire (sans `-o` : JSON affiché à l'écran) |
+| `--precedente balance_n_1.csv` | balance de l'exercice précédent : comparaison N / N−1 et règles d'évolution du diagnostic |
+| `--informations informations.toml` | informations complémentaires (avec `--precedente`) : tableau de financement, partie 1 |
 | `--config chemin.toml` | autre fichier de configuration (par défaut `config/plan_sig.toml`) |
 | `--diagnostic chemin.toml` | autre fichier de règles du diagnostic (par défaut `config/diagnostic.toml`) |
 | `--date 2026-11-25T10:00:00+01:00` | date inscrite dans le résultat (par défaut : maintenant, en UTC) |
@@ -111,6 +113,8 @@ python -m controle_financier balance.csv -o resultat.json
 | 0 | statut `ok` |
 | 1 | statut `avertissements` |
 | 2 | statut `bloquant` (y compris `ERREUR_INTERNE`) |
+
+Avec `--precedente`, le code de sortie est le plus grave des statuts de N et de N−1.
 | 3 | erreur d'options de la commande (option inconnue, fichier manquant…) |
 
 Jamais de traceback : une exception imprévue produit un JSON avec l'anomalie
@@ -193,6 +197,12 @@ Les trois codes s'excluent mutuellement. Si la balance est inexploitable ou la
 configuration invalide, `cloture` vaut `null` (contrôle non exécuté).
 
 ## Format du JSON de sortie (version_format 1.2)
+
+> Version actuelle : **1.4**. La 1.3 ajoute `meta.balance_precedente`,
+> `comparaison` et `exercice_precedent` ; la 1.4 ajoute
+> `meta.informations_complementaires` et `tableau_financement`. Toutes ces clés
+> valent `null` sans `--precedente` ni `--informations`. Leur description
+> détaillée sera ajoutée au lot F3.
 
 ```
 meta              version_format ("1.2"), version_outil, referentiel, version_configuration,
@@ -325,9 +335,11 @@ rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
 SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
 de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
-79 et 675/775). Version actuelle : `1.0`, validée sur le sujet DCG 2023 UE6
-(0.7 : section `[bilan]` ; 0.8 : postes des ratios dans `[bilan]` et section
-`[ratios]` ; 0.9 : table `[ratios.elements]` ; 1.0 : validation ci-dessous). La
+79 et 675/775). Version actuelle : `1.1` ; la version 1.0 a été validée sur le
+sujet DCG 2023 UE6 (0.7 : section `[bilan]` ; 0.8 : postes des ratios dans
+`[bilan]` et section `[ratios]` ; 0.9 : table `[ratios.elements]` ; 1.0 :
+validation ci-dessous ; 1.1 : section `[tableau_financement]`, sans changement
+des SIG, du bilan ni des ratios). La
 section `[bilan]` est facultative : sans elle, les comptes de bilan ne sont pas
 classés.
 
@@ -387,6 +399,34 @@ le seul écart restant est celui des effets escomptés (20 000).
 négative (−223 000), capacité de remboursement 3,84 ans (765 000 ÷ 199 200),
 autonomie financière 45,63 %, délai clients 110,39 jours, rotation des
 marchandises 273,60 jours.
+
+### Comparaison 2022 / 2021 et tableau de financement (lots C1 à F1)
+
+Balance 2021 reconstituée à partir des documents 1, 2, 3 et 5 du sujet
+(`tests/donnees/dcg2023_marine_services_2021.csv`), avec quatre hypothèses
+notées dans `tests/test_reference_dcg2023_comparaison.py` (607 = 710 000 et
+6037 = 0, faute du stock 2020 ; répartition des dettes fiscales et sociales et
+des charges externes ; 6817). Retrouvés :
+
+- la colonne « Écart % » du document 3 (CA +12,5 ; VA +1,9 ; EBE +13,1 ;
+  RN −63,6…), avec la division par N−1 **avec son signe**, comme le sujet ;
+- CAF 2021 191 000, FR 2021 662 000, ratios 2021 du document 4 ; les deux
+  règles d'évolution se déclenchent (−4,30 points de marge commerciale,
+  résultat net −63,64 %) ;
+- la partie 1 du document 6 (emplois 370 500, ressources 719 500, variation
+  du FR 349 000 = 1 011 000 − 662 000) et les trois montants de la question 4
+  du corrigé (distributions 20 000, remboursements 90 000, autres capitaux
+  propres 90 000), déduits des balances.
+
+**Acquisitions corporelles non vérifiables (écart de 2 000 €).** La variation
+brute des immobilisations corporelles vaut 780 000 − 645 000 = 135 000 : pour
+retrouver les 202 000 d'acquisitions du document 6, il faudrait 67 000 de
+valeur brute cédée. Le sujet ne la donne pas. Les amortissements des biens
+cédés valent au plus 155 000 (dotations) − 95 000 (variation des
+amortissements, 460 000 − 365 000) = 60 000, plus 5 000 de valeur comptable
+cédée : 65 000. Les 2 000 € restants ne s'expliquent pas avec les données du
+sujet ; le contrôle est donc marqué « non vérifiable » au lieu de déduire la
+valeur cédée de l'attendu.
 
 ## Bilan fonctionnel, ratios et diagnostic (étape 3)
 

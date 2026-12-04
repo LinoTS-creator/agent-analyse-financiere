@@ -55,6 +55,10 @@ CATALOGUE: dict[str, tuple[Gravite, str]] = {
     "SOLDE_ANORMAL":          (Gravite.AVERTISSEMENT, "Solde de sens inverse au sens normal du compte."),
     # --- Contrôles croisés ---
     "ECART_CONTROLE_CROISE":  (Gravite.BLOQUANTE, "Contrôle croisé hors tolérance (> 0,01 €) : erreur de calcul ou de configuration."),
+    # --- Tableau de financement (lot F1) ---
+    "INFORMATIONS_INVALIDES": (Gravite.AVERTISSEMENT, "Fichier d'informations complémentaires illisible ou mal formé : tableau de financement non calculé."),
+    "TABLEAU_FINANCEMENT_ECART": (Gravite.AVERTISSEMENT, "Contrôle du tableau de financement hors tolérance : information complémentaire manquante ou erronée."),
+    "REMBOURSEMENT_NEGATIF":  (Gravite.AVERTISSEMENT, "Remboursement d'emprunts négatif : nouveaux emprunts du fichier d'informations probablement sous-estimés."),
     # --- Outil ---
     "ERREUR_INTERNE":         (Gravite.BLOQUANTE, "Exception imprévue dans l'outil : le résultat n'a pas pu être produit."),
 }
