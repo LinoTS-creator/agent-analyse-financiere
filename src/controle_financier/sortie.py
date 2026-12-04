@@ -6,7 +6,7 @@ Ordre d'exécution :
   → calculer_bilan_fonctionnel → controles_croises (résultat net, CAF, trésorerie nette)
   → calculer_ratios → evaluer_diagnostic
 
-Règles de sortie (version_format 1.2) :
+Règles de sortie (version_format 1.3) :
 - dès qu'il existe une anomalie bloquante, « sig », « caf », « bilan_fonctionnel »,
   « ratios » et « diagnostic » valent null ;
 - montants écrits avec montant_en_texte ("1234.50") ;
@@ -15,9 +15,13 @@ Règles de sortie (version_format 1.2) :
 - chaque anomalie porte un identifiant stable (code:compte:champ, sans le
   numéro de ligne) et une action_suggeree (actions.py) — version_format 1.1 ;
 - sortie déterministe : même fichier + même configuration + même date
-  → même JSON, octet pour octet (la date est un paramètre, jamais lue ici).
+  → même JSON, octet pour octet (la date est un paramètre, jamais lue ici) ;
+- balance N−1 facultative (version_format 1.3) : mêmes contrôles et calculs, sans
+  diagnostic, dans « exercice_precedent » (avec ses propres statut et anomalies),
+  puis « comparaison » (comparaison.py). Le code de sortie est le plus grave des deux statuts.
 
-Commande : python -m controle_financier balance.csv -o resultat.json [--config …] [--diagnostic …]
+Commande : python -m controle_financier balance.csv [--precedente balance_n_1.csv] -o resultat.json
+           [--config …] [--diagnostic …]
 Codes de sortie : 0 = ok, 1 = avertissements, 2 = bloquant.
 """
 
@@ -25,6 +29,7 @@ import argparse
 import hashlib
 import json
 import sys
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,6 +39,8 @@ from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, iden
 from controle_financier.bilan import BilanFonctionnel, calculer_bilan_fonctionnel
 from controle_financier.balance import controler_equilibre, lire_balance
 from controle_financier.caf import calculer_caf
+from controle_financier.comparaison import (CONVENTION_POURCENTAGE, Exercice, LigneComparaison, ResultatComparaison,
+                                            comparer)
 from controle_financier.cloture import controler_cloture
 from controle_financier.configuration import charger_configuration
 from controle_financier.controles import LIBELLE_TRESORERIE_NETTE, ResultatControle, controle_tresorerie_nette, controles_croises
@@ -43,7 +50,8 @@ from controle_financier.montants import montant_en_texte
 from controle_financier.sig import MontantSIG, calculer_sig
 from controle_financier.soldes import controler_soldes_anormaux
 
-VERSION_FORMAT = "1.2"   # 1.1 : identifiant stable, champ et action_suggeree ; 1.2 : bilan, ratios, diagnostic
+VERSION_FORMAT = "1.3"   # 1.1 : identifiant stable, champ et action_suggeree ; 1.2 : bilan, ratios, diagnostic ;
+                         # 1.3 : balance N−1 (meta.balance_precedente, exercice_precedent) et comparaison
 CONFIG_PAR_DEFAUT = Path(__file__).resolve().parents[2] / "config" / "plan_sig.toml"
 CODES_SORTIE = {"ok": 0, "avertissements": 1, "bloquant": 2}
 CODE_ERREUR_OPTIONS = 3   # options de la commande invalides (remplace le code 2 d'argparse)
@@ -206,26 +214,24 @@ def _lire_octets(fichier: Path) -> bytes | None:
 # ---------------------------------------------------------------------------
 
 
-def analyser(fichier: str | Path, chemin_configuration: str | Path, date_execution: str,
-             chemin_diagnostic: str | Path = DIAGNOSTIC_PAR_DEFAUT) -> dict:
-    """Exécute tous les contrôles dans l'ordre et renvoie le résultat (dictionnaire JSON)."""
-    fichier = Path(fichier)
-    anomalies: list[Anomalie] = []
+@dataclass
+class _AnalyseExercice:
+    """Résultat de l'analyse d'UNE balance (N ou N−1), avant mise en forme finale."""
+    anomalies: list[Anomalie]
+    encodage: str | None
+    parties: dict          # equilibre, cloture, sig, caf, bilan_fonctionnel, ratios, diagnostic, controles_croises
+    exercice: Exercice     # objets calculés, pour la comparaison
 
-    res_config = charger_configuration(chemin_configuration)
-    anomalies.extend(res_config.anomalies)
-    config = res_config.configuration
 
-    res_regles = charger_regles(chemin_diagnostic)
-    anomalies.extend(res_regles.anomalies)
-    regles = res_regles.regles
-
+def _analyser_balance(fichier: Path, config, regles, anomalies: list[Anomalie]) -> _AnalyseExercice:
+    """Contrôles et calculs d'une balance ; « anomalies » contient déjà celles de la configuration."""
     lecture = lire_balance(fichier)
     anomalies.extend(lecture.anomalies)
     balance = lecture.balance
 
     equilibre = cloture = sig = caf = bilan_json = ratios_json = diagnostic_json = None
     controles = _non_executes()
+    res_sig = res_caf = bilan = ratios = None
 
     if balance is not None:
         res_equilibre = controler_equilibre(balance)
@@ -268,24 +274,104 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
             if res_caf.calcule:
                 caf = {methode: _formule_vers_dict(f) for methode, f in res_caf.caf.items()}
 
-    statut = statut_global(anomalies)
-    if statut == "bloquant":
+    bloquant = statut_global(anomalies) == "bloquant"
+    if bloquant:
         # règle : rien de calculé (SIG, CAF, bilan, ratios, diagnostic) dès qu'une anomalie est bloquante
         sig = caf = bilan_json = ratios_json = diagnostic_json = None
+    return _AnalyseExercice(
+        anomalies,
+        balance.encodage if balance else None,
+        {
+            "equilibre": equilibre,
+            "cloture": cloture,
+            "sig": sig,
+            "caf": caf,
+            "bilan_fonctionnel": bilan_json,
+            "ratios": ratios_json,
+            "diagnostic": diagnostic_json,
+            "controles_croises": controles,
+        },
+        Exercice(bloquant, res_sig, res_caf, bilan, ratios),
+    )
 
+
+def _ligne_comparaison_vers_dict(x: LigneComparaison) -> dict:
     return {
-        "meta": _meta(fichier, date_execution, balance.encodage if balance else None, config, chemin_configuration,
-                      regles, chemin_diagnostic),
-        "statut_global": statut,
-        "equilibre": equilibre,
-        "cloture": cloture,
-        "sig": sig,
-        "caf": caf,
-        "bilan_fonctionnel": bilan_json,
-        "ratios": ratios_json,
-        "diagnostic": diagnostic_json,
-        "controles_croises": controles,
+        "categorie": x.categorie,
+        "code": x.code,
+        "libelle": x.libelle,
+        "unite": x.unite,
+        "unite_variation": x.unite_variation,
+        "n": _texte(x.n),
+        "n_1": _texte(x.n_1),
+        "variation": _texte(x.variation),
+        "variation_pct": _texte(x.variation_pct),   # arrondie à 2 décimales seulement ici (ROUND_HALF_UP)
+        "raison_pct": x.raison_pct,
+        "sens": x.sens,
+    }
+
+
+def _comparaison_vers_dict(c: ResultatComparaison) -> dict:
+    return {
+        "calculee": c.calculee,
+        "raison": c.raison,
+        "convention_pourcentage": CONVENTION_POURCENTAGE,
+        "lignes": [_ligne_comparaison_vers_dict(x) for x in c.lignes],
+    }
+
+
+def analyser(fichier: str | Path, chemin_configuration: str | Path, date_execution: str,
+             chemin_diagnostic: str | Path = DIAGNOSTIC_PAR_DEFAUT,
+             fichier_precedent: str | Path | None = None) -> dict:
+    """Exécute tous les contrôles dans l'ordre et renvoie le résultat (dictionnaire JSON).
+
+    Avec « fichier_precedent » (balance N−1) : la balance N−1 passe les mêmes contrôles et
+    calculs (sans diagnostic) dans « exercice_precedent », puis « comparaison » est calculée.
+    « statut_global » et « anomalies » restent ceux de l'exercice N ; ceux de N−1 sont dans
+    « exercice_precedent ». Sans balance N−1 : « comparaison » et « exercice_precedent » valent null.
+    """
+    fichier = Path(fichier)
+    anomalies: list[Anomalie] = []
+
+    res_config = charger_configuration(chemin_configuration)
+    anomalies.extend(res_config.anomalies)
+    config = res_config.configuration
+
+    res_regles = charger_regles(chemin_diagnostic)
+    anomalies.extend(res_regles.anomalies)
+    regles = res_regles.regles
+
+    analyse = _analyser_balance(fichier, config, regles, anomalies)
+
+    comparaison = exercice_precedent = meta_precedente = None
+    if fichier_precedent is not None:
+        fichier_precedent = Path(fichier_precedent)
+        precedente = _analyser_balance(fichier_precedent, config, None, [])
+        meta_precedente = {
+            "fichier": fichier_precedent.name,
+            "sha256": _empreinte(fichier_precedent),
+            "encodage": precedente.encodage,
+        }
+        parties = dict(precedente.parties)
+        del parties["diagnostic"]               # le diagnostic ne porte que sur l'exercice N
+        exercice_precedent = {
+            "statut_global": statut_global(precedente.anomalies),
+            **parties,
+            "anomalies": _anomalies_vers_json(precedente.anomalies, config),
+        }
+        bloquant_n = analyse.exercice.bloquant or config is None
+        comparaison = _comparaison_vers_dict(comparer(
+            config, replace(analyse.exercice, bloquant=bloquant_n), precedente.exercice))
+
+    meta = _meta(fichier, date_execution, analyse.encodage, config, chemin_configuration, regles, chemin_diagnostic)
+    meta["balance_precedente"] = meta_precedente
+    return {
+        "meta": meta,
+        "statut_global": statut_global(anomalies),
+        **analyse.parties,
+        "comparaison": comparaison,
         "anomalies": _anomalies_vers_json(anomalies, config),
+        "exercice_precedent": exercice_precedent,
     }
 
 
@@ -304,8 +390,10 @@ def resultat_erreur_interne(
         f"Erreur interne de l'outil. Type : {type(erreur).__name__}. Message : {erreur}. "
         "Aucun résultat n'est fiable. Signalez ce message avec le fichier analysé.",
     )
+    meta = _meta(fichier, date_execution, None, None, chemin_configuration, None, chemin_diagnostic)
+    meta["balance_precedente"] = None
     return {
-        "meta": _meta(fichier, date_execution, None, None, chemin_configuration, None, chemin_diagnostic),
+        "meta": meta,
         "statut_global": "bloquant",
         "equilibre": None,
         "cloture": None,
@@ -315,7 +403,9 @@ def resultat_erreur_interne(
         "ratios": None,
         "diagnostic": None,
         "controles_croises": _non_executes(),
+        "comparaison": None,
         "anomalies": _anomalies_vers_json([anomalie], None),
+        "exercice_precedent": None,
     }
 
 
@@ -348,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
                     "Codes de sortie : 0 ok, 1 avertissements, 2 bloquant, 3 erreur d'options.",
     )
     parseur.add_argument("balance", help="fichier CSV de la balance (séparateur point-virgule)")
+    parseur.add_argument("--precedente", help="fichier CSV de la balance de l'exercice précédent (N−1), pour la comparaison")
     parseur.add_argument("-o", "--sortie", help="fichier JSON à écrire (par défaut : sortie standard)")
     parseur.add_argument("--config", default=str(CONFIG_PAR_DEFAUT), help="fichier de configuration TOML")
     parseur.add_argument("--diagnostic", default=str(DIAGNOSTIC_PAR_DEFAUT), help="fichier des règles du diagnostic (TOML)")
@@ -361,7 +452,7 @@ def main(argv: list[str] | None = None) -> int:
 
     date = args.date or datetime.now(timezone.utc).replace(microsecond=0).isoformat()
     try:
-        resultat = analyser(args.balance, args.config, date, args.diagnostic)
+        resultat = analyser(args.balance, args.config, date, args.diagnostic, args.precedente)
     except Exception as erreur:  # jamais de traceback : l'erreur devient une anomalie
         resultat = resultat_erreur_interne(args.balance, args.config, date, erreur, args.diagnostic)
 
@@ -374,4 +465,12 @@ def main(argv: list[str] | None = None) -> int:
             return CODES_SORTIE["bloquant"]
     else:
         sys.stdout.write(texte)
-    return CODES_SORTIE[resultat["statut_global"]]
+    return code_de_sortie(resultat)
+
+
+def code_de_sortie(resultat: dict) -> int:
+    """Le plus grave des statuts de N et de N−1 (une balance N−1 bloquante ne passe pas inaperçue)."""
+    statuts = [resultat["statut_global"]]
+    if resultat.get("exercice_precedent"):
+        statuts.append(resultat["exercice_precedent"]["statut_global"])
+    return max(CODES_SORTIE[s] for s in statuts)

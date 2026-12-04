@@ -134,7 +134,10 @@ def test_structure_des_cles_dans_l_ordre(tmp_path):
     r = resultat(tmp_path, PETITE_BALANCE)
     assert list(r) == [                                     # JSON 1.2 (validé) : bilan, ratios, diagnostic
         "meta", "statut_global", "equilibre", "cloture", "sig", "caf",
-        "bilan_fonctionnel", "ratios", "diagnostic", "controles_croises", "anomalies",
+        "bilan_fonctionnel", "ratios", "diagnostic", "controles_croises",
+        "comparaison",                                      # JSON 1.3 (lot C1) : null sans balance N−1
+        "anomalies",
+        "exercice_precedent",                               # JSON 1.3 (lot C1) : null sans balance N−1
     ]
 
 
@@ -148,7 +151,7 @@ def test_meta_complete(tmp_path):
     version_config = charger_configuration(CONFIG).configuration.version  # lue, pas recopiée
 
     assert r["meta"] == {
-        "version_format": "1.2",                                                 # JSON 1.2 (validé)
+        "version_format": "1.3",                                                 # JSON 1.3 (lot C1)
         "version_outil": __version__,
         "referentiel": "PCG_historique",
         "version_configuration": version_config,
@@ -159,6 +162,7 @@ def test_meta_complete(tmp_path):
         "sha256": hashlib.sha256(chemin.read_bytes()).hexdigest(),
         "encodage": "utf-8",
         "date_execution": DATE,
+        "balance_precedente": None,                                              # JSON 1.3 (lot C1)
     }
 
 
