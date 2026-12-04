@@ -20,6 +20,7 @@ const element = (id) => document.getElementById(id);
 let moteur = null;
 let dernierJson = null;
 let dernierNom = null;
+let dernierCas = null; // "dcg" quand le cas DCG 2023 est affiché (le sélecteur de configuration le relance)
 let deroule = null; // { nom, texte, vue, position }
 
 function creer(balise, texte, classe) {
@@ -236,10 +237,13 @@ function analyser(nom, octets, date, extras = {}) {
     const reponse = moteur.analyser(nom, octets, date, extras);
     dernierJson = reponse.json;
     dernierNom = nom;
+    dernierCas = extras.cas === "dcg2023" ? "dcg" : null;
     afficher(reponse.vue);
     element("telecharger").disabled = false;
     const autres = [extras.nomPrecedente, extras.nomInformations].filter(Boolean);
-    message(`Analyse de « ${nom} »${autres.length ? " (avec « " + autres.join(" » et « ") + " »)" : ""} terminée.`, "succes");
+    const configuration = extras.cas === "dcg2023"
+      ? (extras.configuration === "outil" ? " (configuration de l'outil)" : " (conventions du sujet)") : "";
+    message(`Analyse de « ${nom} »${autres.length ? " avec « " + autres.join(" » et « ") + " »" : ""} terminée${configuration}.`, "succes");
   } catch (erreur) {
     message("Erreur inattendue pendant l'analyse : " + erreur.message, "erreur");
   }
@@ -283,7 +287,8 @@ async function lireDuSite(chemin) {
   return new Uint8Array(await reponse.arrayBuffer());
 }
 
-// Cas DCG 2023 : les deux balances du sujet et son fichier d'informations, servis par le site.
+// Cas DCG 2023 : les deux balances du sujet et son fichier d'informations, servis par le site,
+// avec la configuration choisie (« sujet_dcg2023 » par défaut, ou « outil »).
 async function surDcg() {
   try {
     const [balance, precedente, informations] = await Promise.all(
@@ -291,6 +296,7 @@ async function surDcg() {
     analyser(FICHIERS_DCG.balance, balance, DATE_DCG, {
       nomPrecedente: FICHIERS_DCG.precedente, precedente,
       nomInformations: FICHIERS_DCG.informations, informations, cas: "dcg2023",
+      configuration: element("configuration-dcg").value,
     });
   } catch (erreur) {
     message("Cas DCG 2023 indisponible : " + erreur.message, "erreur");
@@ -412,6 +418,7 @@ async function initialiser() {
   for (const id of ["fichier", "fichier-precedent", "fichier-informations"]) element(id).addEventListener("change", surFichiers);
   element("exemple").addEventListener("click", surExemple);
   element("dcg").addEventListener("click", surDcg);
+  element("configuration-dcg").addEventListener("change", () => { if (moteur !== null && dernierCas === "dcg") surDcg(); });
   element("essayer").addEventListener("click", () => surEssayer("exemple"));
   element("essayer-dcg").addEventListener("click", () => surEssayer("dcg"));
   element("telecharger").addEventListener("click", surTelecharger);

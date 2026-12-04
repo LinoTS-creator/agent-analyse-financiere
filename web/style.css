@@ -167,6 +167,9 @@ button.onglet[aria-selected="true"] { border-bottom-color: var(--dore); color: v
 }
 .choix-fichier { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 20rem; }
 .boutons { display: flex; flex-wrap: wrap; gap: 0.75rem; flex-basis: 100%; }
+.choix-configuration { display: flex; flex-direction: column; gap: 0.25rem; flex-basis: 100%; }
+.choix-configuration select { align-self: flex-start; }
+.choix-configuration .explication { margin: 0.1rem 0 0; font-size: 0.88rem; }
 
 button, input[type="file"] { font: inherit; }
 button {

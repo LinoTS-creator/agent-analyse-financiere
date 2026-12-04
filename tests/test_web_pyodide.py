@@ -117,6 +117,21 @@ def test_cas_dcg_dans_pyodide_meme_json_que_la_commande(execution, tmp_path):
     assert r["json_dcg"].encode("utf-8") == sortie.read_bytes()
 
 
+def test_cas_dcg_conventions_du_sujet_dans_pyodide_meme_json_que_la_commande(execution, tmp_path):
+    # Option « Conventions du sujet » : même JSON que la commande avec --config plan_sig_conventions_dcg2023.toml.
+    site, _, r = execution
+    d = site / "dcg2023"
+    sortie = tmp_path / "dcg_sujet.json"
+    commande = subprocess.run(
+        [sys.executable, "-m", "controle_financier", str(d / "dcg2023_marine_services.csv"),
+         "--precedente", str(d / "dcg2023_marine_services_2021.csv"),
+         "--informations", str(d / "dcg2023_marine_services_informations.toml"),
+         "--config", str(RACINE / "config" / "plan_sig_conventions_dcg2023.toml"),
+         "--date", DATE_DCG, "-o", str(sortie)], capture_output=True, text=True, timeout=60)
+    assert commande.returncode == 0, commande.stderr
+    assert r["json_dcg_sujet"].encode("utf-8") == sortie.read_bytes()
+
+
 def test_vue_du_cas_dcg_identique_dans_pyodide(execution):
     _, _, r = execution
     sys.path.insert(0, str(RACINE / "web"))

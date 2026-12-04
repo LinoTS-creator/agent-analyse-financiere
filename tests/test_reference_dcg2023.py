@@ -11,6 +11,7 @@ Chaque attendu ci-dessous vient du sujet ou du corrigé ; le calcul à la main e
 Trois conventions du sujet diffèrent de notre configuration (voir la dernière partie).
 """
 
+import re
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
@@ -192,9 +193,25 @@ def test_ecarts_avec_le_corrige_expliques_par_les_trois_conventions(r):
     assert ecart_tn == -(vmp + EFFETS_ESCOMPTES) == d("-31000")
 
 
-def configuration_du_sujet(tmp_path):
-    """Copie de la configuration avec les conventions 1 et 3 du sujet : 503 en actif hors
-    exploitation, 476 en actif d'exploitation, 477 en passif d'exploitation."""
+CONFIG_SUJET = RACINE / "config" / "plan_sig_conventions_dcg2023.toml"
+ENTETE_SUJET = """\
+# =============================================================================
+# plan_sig_conventions_dcg2023.toml : configuration de l'outil avec les conventions du sujet
+# DCG 2023 UE6 (cas MARINE SERVICES). FICHIER GÉNÉRÉ, ne pas modifier à la main :
+# c'est config/plan_sig.toml transformé par tests/test_reference_dcg2023.py
+# (texte_configuration_du_sujet), et un test vérifie qu'il est à jour.
+# Conventions du sujet : VMP (503) en actif hors exploitation ; écarts de conversion
+# actif (476) et passif (477) en exploitation. Tout le reste est identique.
+# Utilisée par la page web (option « Conventions du sujet » du cas DCG 2023) et par les
+# tests de référence.
+# =============================================================================
+
+"""
+
+
+def texte_configuration_du_sujet() -> str:
+    """config/plan_sig.toml avec les conventions 1 et 3 du sujet : 503 en actif hors exploitation,
+    476 en actif d'exploitation, 477 en passif d'exploitation ; version « <version>-conventions-dcg2023 »."""
     texte = CONFIG.read_text(encoding="utf-8")
     l476 = '  { racine = "476",   commentaire = "Différences de conversion actif" },\n'
     l477 = '  { racine = "477",  commentaire = "Différences de conversion passif" },\n'
@@ -220,9 +237,27 @@ ligne_tableau_financement = "dettes_exploitation"   # lot F2 : clé obligatoire 
 racines = [{ racine = "477", commentaire = "Différences de conversion passif" }]
 
 ''' + repere)
-    chemin = tmp_path / "plan_sig_conventions_sujet.toml"
-    chemin.write_text(texte, encoding="utf-8")
-    return chemin
+    version = re.search(r'^version_configuration = "([^"]+)".*$', texte, re.M)
+    texte = texte.replace(version.group(0), f'version_configuration = "{version.group(1)}-conventions-dcg2023"'
+                                            "   # configuration de l'outil + conventions du sujet DCG 2023")
+    return ENTETE_SUJET + texte
+
+
+def configuration_du_sujet(tmp_path=None):
+    """Configuration avec les conventions du sujet : le fichier versionné (lot F3 ; avant, une copie
+    écrite dans tmp_path). test_configuration_du_sujet_a_jour vérifie qu'il suit config/plan_sig.toml."""
+    return CONFIG_SUJET
+
+
+def test_configuration_du_sujet_a_jour():
+    # Si ce test échoue après une modification de config/plan_sig.toml, régénérer le fichier :
+    #   python -c "import sys; sys.path.insert(0, 'tests'); from test_reference_dcg2023 import *;
+    #              CONFIG_SUJET.write_text(texte_configuration_du_sujet(), encoding='utf-8')"
+    assert CONFIG_SUJET.read_text(encoding="utf-8") == texte_configuration_du_sujet()
+    from controle_financier.configuration import charger_configuration
+    r = charger_configuration(CONFIG_SUJET)
+    assert r.anomalies == ()
+    assert r.configuration.version.endswith("-conventions-dcg2023")
 
 
 # Avec les conventions 1 et 3 du sujet :

@@ -21,7 +21,7 @@
     <p class="accroche">Déposez une balance comptable : l'outil calcule les soldes intermédiaires de gestion, la capacité d'autofinancement, le bilan fonctionnel et les ratios, puis signale les points d'attention, chaque montant étant justifié compte par compte. Avec la balance de l'exercice précédent, il compare les deux exercices et établit le tableau de financement.</p>
     <ul class="reperes" aria-label="Repères">
       <li>Validé sur le sujet DCG 2023</li>
-      <li>1 319 tests</li>
+      <li>1 327 tests</li>
       <li>100 % local, aucune donnée envoyée</li>
     </ul>
     <div class="actions-entete">
@@ -60,6 +60,14 @@
     <div class="choix-fichier">
       <label for="fichier-informations">Informations complémentaires, fichier TOML (facultatif) : cessions, acquisitions, nouveaux emprunts</label>
       <input id="fichier-informations" type="file" accept=".toml,text/plain" disabled>
+    </div>
+    <div class="choix-configuration">
+      <label for="configuration-dcg">Configuration pour le cas DCG 2023</label>
+      <select id="configuration-dcg">
+        <option value="sujet_dcg2023" selected>Conventions du sujet</option>
+        <option value="outil">Configuration de l'outil</option>
+      </select>
+      <p id="explication-configuration" class="explication">Conventions du sujet : VMP hors exploitation et écarts de conversion en exploitation, comme le corrigé, qui est alors retrouvé sur les 39 lignes. Configuration de l'outil : VMP en trésorerie et écarts de conversion hors exploitation, d'où six écarts (BFR, trésorerie, partie 2 du tableau de financement), tous expliqués.</p>
     </div>
     <div class="boutons">
       <button id="exemple" type="button" disabled>Analyser la balance d'exemple</button>

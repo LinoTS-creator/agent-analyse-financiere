@@ -40,4 +40,5 @@ const [n, n1, infos] = DCG.map((nom) => new Uint8Array(readFileSync(join(site, "
 const extras = { nomPrecedente: DCG[1], precedente: n1, nomInformations: DCG[2], informations: infos };
 resultats.json_dcg = moteur.analyserTexte(DCG[0], n, dateDcg, extras);
 resultats.vue_dcg = moteur.analyser(DCG[0], n, dateDcg, { ...extras, cas: "dcg2023" }).vue;
+resultats.json_dcg_sujet = moteur.analyserTexte(DCG[0], n, dateDcg, { ...extras, configuration: "sujet_dcg2023" });
 writeFileSync(sortieResultats, JSON.stringify(resultats), "utf8");

@@ -5,10 +5,12 @@ valeurs sont vérifiées par les tests de référence (tests/test_reference_dcg2
 La valeur de l'outil est lue dans le JSON de l'analyse, jamais recalculée ici.
 Écart = valeur de l'outil arrondie à la précision du sujet − valeur du corrigé.
 
-La page analyse le cas avec la configuration de l'outil (config/plan_sig.toml), et non avec les
-conventions du sujet : les écarts du bilan fonctionnel et de la partie 2 viennent de ces
-conventions (VMP hors exploitation, écarts de conversion en exploitation) et sont expliqués ligne
-par ligne. Avec les conventions du sujet, ils disparaissent (tests/test_reference_dcg2023_financement.py).
+Deux configurations au choix (sélecteur de la page) :
+  « Conventions du sujet » (par défaut) : config/plan_sig_conventions_dcg2023.toml (VMP hors
+      exploitation, écarts de conversion en exploitation) ; les 39 lignes sont identiques ;
+  « Configuration de l'outil » : config/plan_sig.toml ; six écarts, tous dus à ces deux
+      conventions et expliqués sous leur tableau.
+La configuration utilisée est lue dans le JSON (meta.version_configuration).
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -23,6 +25,9 @@ FICHIERS = {
     "informations": "dcg2023_marine_services_informations.toml",    # documents 5 et 6
 }
 DATE = "2026-12-04T10:00:00+01:00"          # date fixe : même JSON que la commande, octet pour octet
+CONFIGURATIONS = {"sujet_dcg2023": "plan_sig_conventions_dcg2023.toml", "outil": "plan_sig.toml"}
+CONFIGURATION_PAR_DEFAUT = "sujet_dcg2023"
+SUFFIXE_SUJET = "-conventions-dcg2023"      # fin de version_configuration de la configuration du sujet
 EURO = Decimal("1")
 DIXIEME = Decimal("0.1")
 ZERO = Decimal("0")
@@ -146,14 +151,28 @@ def ecarts(r) -> list[dict]:
 def rapprochement(r) -> dict:
     """Bloc de la page : un tableau par groupe, corrigé et outil côte à côte ; sous chaque tableau,
     une note par écart non nul (hors du tableau : lisible sur téléphone)."""
-    blocs = [{"type": "paragraphe", "classe": "explication", "texte": (
-        "Valeurs du sujet et du corrigé officiel, à côté de celles calculées par l'outil sur les mêmes données. "
-        "L'outil garde sa propre configuration : les écarts du bilan fonctionnel et de la partie 2 viennent de "
-        "deux conventions du sujet (VMP hors exploitation, écarts de conversion en exploitation), expliquées "
-        "sous chaque tableau. Les pourcentages sont comparés à 0,1 près, comme dans le sujet.")}]
+    sujet = (r["meta"]["version_configuration"] or "").endswith(SUFFIXE_SUJET)
+    if sujet:
+        intro = ("Valeurs du sujet et du corrigé officiel, à côté de celles calculées par l'outil sur les mêmes "
+                 "données, avec les conventions du sujet (VMP hors exploitation, écarts de conversion en "
+                 "exploitation). Les pourcentages sont comparés à 0,1 près, comme dans le sujet.")
+    else:
+        intro = ("Valeurs du sujet et du corrigé officiel, à côté de celles calculées par l'outil sur les mêmes "
+                 "données. L'outil garde sa propre configuration : les écarts du bilan fonctionnel et de la "
+                 "partie 2 viennent de deux conventions du sujet (VMP hors exploitation, écarts de conversion en "
+                 "exploitation), expliquées sous chaque tableau. Les pourcentages sont comparés à 0,1 près, "
+                 "comme dans le sujet.")
+    toutes = ecarts(r)
+    identiques = sum(1 for e in toutes if e["ecart"] == ZERO)
+    bilan = f"{identiques} lignes identiques sur {len(toutes)}"
+    if identiques < len(toutes):
+        bilan += f" ; {len(toutes) - identiques} écarts, expliqués sous leur tableau"
+    blocs = [{"type": "paragraphe", "classe": "explication", "texte": intro},
+             {"type": "paragraphe", "classe": "bandeau statut-ok" if identiques == len(toutes) else "bandeau statut-avertissements",
+              "texte": f"Configuration : {r['meta']['version_configuration']}. {bilan}."}]
     groupes: dict[str, list] = {}
     notes: dict[str, list] = {}
-    for e in ecarts(r):
+    for e in toutes:
         if e["ecart"] is None:
             ecart = "Valeur absente"
         elif e["ecart"] == ZERO:

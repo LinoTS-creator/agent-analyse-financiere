@@ -541,6 +541,14 @@ rapprochement en direct (bouton « Analyser le cas DCG 2023 »).
 
 FR 2021 (calcul à la main) : 1 447 000 − 785 000 = 662 000.
 
+La configuration « conventions du sujet » est versionnée :
+`config/plan_sig_conventions_dcg2023.toml` (version `1.2-conventions-dcg2023`).
+C'est `config/plan_sig.toml` transformé par `texte_configuration_du_sujet`
+(`tests/test_reference_dcg2023.py`) : 503 en actif hors exploitation, 476 et
+477 en exploitation, rien d'autre. Un test vérifie que le fichier suit
+`plan_sig.toml` ; s'il échoue après une modification de la configuration, il
+indique la commande pour le régénérer.
+
 **Tableau de financement** (document 6, corrigé question 4) :
 
 | Élément | Corrigé | Outil |
@@ -1448,9 +1456,15 @@ deploy-pages v5.0.1). Aucun secret, aucune clé.
   la commande ; deux fichiers de même nom ne s'écrasent pas).
 - Bouton « Analyser le cas DCG 2023 » (dans l'en-tête et dans l'onglet) : il
   charge `site/dcg2023/` (copie des trois fichiers de `tests/donnees/`) avec la
-  date fixe de `web/reference_dcg2023.py`. Un test vérifie que le JSON est
-  identique, octet pour octet, à celui de la commande avec les mêmes fichiers,
-  sous CPython et dans Pyodide (marque `web`).
+  date fixe de `web/reference_dcg2023.py`. Un sélecteur choisit la
+  configuration : « Conventions du sujet » (par défaut,
+  `config/plan_sig_conventions_dcg2023.toml` : le rapprochement montre 39
+  lignes identiques sur 39) ou « Configuration de l'outil »
+  (`config/plan_sig.toml` : six écarts, tous expliqués). La version et
+  l'empreinte de la configuration utilisée sont dans `meta`. Un test vérifie que le JSON est
+  identique, octet pour octet, à celui de la commande avec les mêmes fichiers
+  et la même configuration (`--config`), pour chaque option, sous CPython et
+  dans Pyodide (marque `web`).
 - Blocs affichés quand il y a deux balances, mis en forme en Python
   (`vue_page.py`) : comparaison N / N−1 (N, N−1, variation, variation %, sens),
   tableau de financement (statut, parties 1 et 2, formules, contrôles) ; pour

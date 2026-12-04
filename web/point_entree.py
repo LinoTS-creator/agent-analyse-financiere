@@ -26,6 +26,19 @@ from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT
 from controle_financier.sortie import CONFIG_PAR_DEFAUT, analyser, resultat_erreur_interne, vers_json
 
 NOM_PAR_DEFAUT = "balance.csv"
+# Configurations que la page peut choisir (liste fermée : jamais un chemin reçu du navigateur).
+CONFIGURATIONS = {
+    "outil": CONFIG_PAR_DEFAUT,                                                # config/plan_sig.toml
+    "sujet_dcg2023": CONFIG_PAR_DEFAUT.parent / "plan_sig_conventions_dcg2023.toml",   # conventions du sujet
+}
+
+
+def chemin_configuration(nom) -> Path:
+    """« outil » (ou absent) → config/plan_sig.toml ; « sujet_dcg2023 » → les conventions du sujet."""
+    nom = absent_si_null(nom) or "outil"
+    if nom not in CONFIGURATIONS:
+        raise ValueError(f"configuration inconnue : {nom!r} (attendu : {', '.join(CONFIGURATIONS)})")
+    return CONFIGURATIONS[nom]
 
 
 def nom_de_fichier(nom: str) -> str:
@@ -63,10 +76,13 @@ def _ecrire(dossier: Path, sous_dossier: str, nom, contenu) -> Path | None:
 
 def analyser_texte(nom: str, contenu: bytes, date_execution: str | None = None,
                    nom_precedente: str | None = None, contenu_precedente=None,
-                   nom_informations: str | None = None, contenu_informations=None) -> str:
+                   nom_informations: str | None = None, contenu_informations=None,
+                   configuration: str | None = None) -> str:
     """Analyse le CSV `contenu` (octets) et renvoie le texte JSON, identique à celui de la commande
     `python -m controle_financier <nom> --date <date_execution> [--precedente <nom_precedente>]
-    [--informations <nom_informations>]` (sans date : maintenant, en UTC)."""
+    [--informations <nom_informations>] [--config <configuration>]` (sans date : maintenant, en UTC).
+    configuration : « outil » (par défaut) ou « sujet_dcg2023 » (CONFIGURATIONS)."""
+    config = chemin_configuration(configuration)
     date_execution = absent_si_null(date_execution) or date_maintenant()
     nom_precedente, contenu_precedente = absent_si_null(nom_precedente), absent_si_null(contenu_precedente)
     nom_informations, contenu_informations = absent_si_null(nom_informations), absent_si_null(contenu_informations)
@@ -76,10 +92,9 @@ def analyser_texte(nom: str, contenu: bytes, date_execution: str | None = None,
         precedente = _ecrire(dossier, "n_1", nom_precedente or "balance_n_1.csv", contenu_precedente)
         informations = _ecrire(dossier, "informations", nom_informations or "informations.toml", contenu_informations)
         try:
-            resultat = analyser(chemin, CONFIG_PAR_DEFAUT, date_execution, DIAGNOSTIC_PAR_DEFAUT,
-                                precedente, informations)
+            resultat = analyser(chemin, config, date_execution, DIAGNOSTIC_PAR_DEFAUT, precedente, informations)
         except Exception as erreur:   # comme la commande : jamais de traceback, une anomalie ERREUR_INTERNE
-            resultat = resultat_erreur_interne(chemin, CONFIG_PAR_DEFAUT, date_execution, erreur, DIAGNOSTIC_PAR_DEFAUT)
+            resultat = resultat_erreur_interne(chemin, config, date_execution, erreur, DIAGNOSTIC_PAR_DEFAUT)
         return vers_json(resultat)
     finally:
         shutil.rmtree(dossier, ignore_errors=True)
@@ -93,18 +108,18 @@ def _modules_de_la_page():
 def analyser_pour_la_page(nom: str, contenu, date_execution: str | None = None,
                           nom_precedente: str | None = None, contenu_precedente=None,
                           nom_informations: str | None = None, contenu_informations=None,
-                          cas: str | None = None) -> str:
+                          cas: str | None = None, configuration: str | None = None) -> str:
     """Pour la page : {"json": texte JSON de l'analyse (à télécharger), "vue": blocs à afficher}.
 
     Balance N−1 et fichier d'informations facultatifs. cas = "dcg2023" : la vue ajoute le
-    rapprochement avec le corrigé officiel (web/reference_dcg2023.py)."""
+    rapprochement avec le corrigé officiel (web/reference_dcg2023.py). configuration : voir analyser_texte."""
     import json
 
     _modules_de_la_page()
     from vue_page import vue
 
     texte = analyser_texte(nom, contenu, date_execution, nom_precedente, contenu_precedente,
-                           nom_informations, contenu_informations)
+                           nom_informations, contenu_informations, configuration)
     return json.dumps({"json": texte, "vue": vue(json.loads(texte), absent_si_null(cas))}, ensure_ascii=False)
 
 

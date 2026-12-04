@@ -1353,3 +1353,80 @@ def test_null_de_javascript_traite_comme_absent():
     r = json.loads(point_entree.analyser_pour_la_page("exemple_balance.csv", EXEMPLE_BALANCE.read_bytes(), DATE_EXEMPLE,
                                                       nul, nul, nul, nul, nul))
     assert r["vue"]["annexes"] == []
+
+
+# ==========================================================================
+# Cas DCG 2023 : sélecteur de configuration (conventions du sujet / configuration de l'outil)
+# ==========================================================================
+
+OPTIONS_DCG = {"sujet_dcg2023": "plan_sig_conventions_dcg2023.toml", "outil": "plan_sig.toml"}
+
+
+@pytest.mark.parametrize("option, fichier_config", OPTIONS_DCG.items())
+def test_cas_dcg_meme_json_que_la_commande_pour_chaque_configuration(site, tmp_path, option, fichier_config):
+    # Mêmes fichiers (site/dcg2023/), même date, même configuration : même JSON, octet pour octet.
+    d = site / reference.DOSSIER
+    config = RACINE / "config" / fichier_config
+    sortie = tmp_path / "commande.json"
+    r = subprocess.run(
+        [sys.executable, "-m", "controle_financier", str(d / reference.FICHIERS["balance"]),
+         "--precedente", str(d / reference.FICHIERS["precedente"]),
+         "--informations", str(d / reference.FICHIERS["informations"]),
+         "--config", str(config), "--date", reference.DATE, "-o", str(sortie)],
+        capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    (n, bn), (p, bp), (i, bi) = _octets_dcg(d)
+    texte = point_entree.analyser_texte(n, bn, reference.DATE, p, bp, i, bi, option)
+    assert texte.encode("utf-8") == sortie.read_bytes()
+    meta = json.loads(texte)["meta"]
+    assert meta["sha256_configuration"] == hashlib.sha256(config.read_bytes()).hexdigest()
+
+
+def test_conventions_du_sujet_zero_ecart():
+    (n, bn), (p, bp), (i, bi) = _octets_dcg()
+    texte = point_entree.analyser_texte(n, bn, reference.DATE, p, bp, i, bi, "sujet_dcg2023")
+    r = json.loads(texte)
+    assert r["meta"]["version_configuration"] == "1.2-conventions-dcg2023"
+    lignes = reference.ecarts(r)
+    assert len(lignes) == 39 and all(e["ecart"] == 0 for e in lignes)
+    a = reference.rapprochement(r)
+    bandeau = a["blocs"][1]
+    assert bandeau == {"type": "paragraphe", "classe": "bandeau statut-ok",
+                       "texte": "Configuration : 1.2-conventions-dcg2023. 39 lignes identiques sur 39."}
+    assert not [b for b in a["blocs"] if b.get("classe") == "note"]
+    assert "avec les conventions du sujet" in a["blocs"][0]["texte"]
+
+
+def test_configuration_de_l_outil_six_ecarts_annonces(vue_dcg):
+    a = _annexe(vue_dcg, "rapprochement")
+    assert a["blocs"][1] == {"type": "paragraphe", "classe": "bandeau statut-avertissements", "texte": (
+        "Configuration : 1.2. 33 lignes identiques sur 39 ; 6 écarts, expliqués sous leur tableau.")}
+
+
+def test_configurations_de_la_page_liste_fermee():
+    assert set(point_entree.CONFIGURATIONS) == set(reference.CONFIGURATIONS) == set(OPTIONS_DCG)
+    for option, nom in OPTIONS_DCG.items():
+        assert point_entree.CONFIGURATIONS[option].name == reference.CONFIGURATIONS[option] == nom
+    assert point_entree.chemin_configuration(None).name == "plan_sig.toml"
+    with pytest.raises(ValueError, match="configuration inconnue"):
+        point_entree.chemin_configuration("../secret.toml")
+
+
+def test_paquet_contient_la_configuration_du_sujet(site):
+    noms = zipfile.ZipFile(site / "paquet.zip").namelist()
+    assert "config/plan_sig_conventions_dcg2023.toml" in noms
+
+
+def test_selecteur_de_configuration_dans_la_page():
+    a = _html()
+    selecteur = [at for t, at in a.balises if t == "select" and at.get("id") == "configuration-dcg"]
+    assert len(selecteur) == 1
+    assert any(t == "label" and at.get("for") == "configuration-dcg" for t, at in a.balises)
+    options = [(at.get("value"), "selected" in at) for t, at in a.balises if t == "option" and at.get("value") in OPTIONS_DCG]
+    assert options == [("sujet_dcg2023", True), ("outil", False)]          # conventions du sujet par défaut
+    page = " ".join(PAGE["index.html"].split())
+    assert ">Conventions du sujet</option>" in page and ">Configuration de l'outil</option>" in page
+    assert "Conventions du sujet : VMP hors exploitation et écarts de conversion en exploitation" in page
+    js = PAGE["app.js"]
+    assert 'configuration: element("configuration-dcg").value,' in js
+    assert 'element("configuration-dcg").addEventListener("change"' in js

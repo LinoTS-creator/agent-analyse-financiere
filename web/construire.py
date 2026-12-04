@@ -42,7 +42,7 @@ from vue_demo import vue_demo  # noqa: E402
 CACHE_PYODIDE = RACINE / "cache" / "pyodide-314.0.3"
 EMPREINTES_PYODIDE = RACINE / "web" / "pyodide-314.0.3.sha256"
 DATE_ZIP = (1980, 1, 1, 0, 0, 0)               # date fixe dans le zip : mêmes octets à chaque construction
-FICHIERS_CONFIG = ("plan_sig.toml", "diagnostic.toml")
+FICHIERS_CONFIG = ("plan_sig.toml", "diagnostic.toml", "plan_sig_conventions_dcg2023.toml")   # 3e : cas DCG 2023
 FICHIERS_PAGE = ("index.html", "style.css", "app.js", "moteur.mjs")
 FICHIERS_PYTHON_PAGE = ("point_entree.py", "vue_page.py", "vue_demo.py", "reference_dcg2023.py")   # racine du paquet
 # Cas DCG 2023 UE6 (bouton « Analyser le cas DCG 2023 ») : copiés tels quels dans site/dcg2023/.
