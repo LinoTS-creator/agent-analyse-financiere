@@ -26,7 +26,7 @@ def config():
 
 def test_configuration_reelle_chargee_sans_anomalie(config):
     assert config.referentiel == "PCG_historique"
-    assert config.version == "1.1"   # SEUL test qui vérifie le numéro exact (1.0 : validée sur le sujet DCG 2023 UE6 ; 1.1 : section [tableau_financement], lot F1)
+    assert config.version == "1.2"   # SEUL test qui vérifie le numéro exact (1.0 : validée sur le sujet DCG 2023 UE6 ; 1.1 : section [tableau_financement], lot F1 ; 1.2 : partie 2 et effets escomptés, lot F2)
     assert config.sig_resultat_net == "resultat_net"
 
 

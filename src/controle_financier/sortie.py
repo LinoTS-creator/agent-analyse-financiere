@@ -35,12 +35,13 @@ import json
 import sys
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from controle_financier import __version__
 from controle_financier.actions import action_suggeree
 from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie, identifiants_stables, statut_global
-from controle_financier.bilan import BilanFonctionnel, calculer_bilan_fonctionnel
+from controle_financier.bilan import BilanFonctionnel, calculer_bilan_fonctionnel, comptes_effets_escomptes
 from controle_financier.balance import controler_equilibre, lire_balance
 from controle_financier.caf import calculer_caf
 from controle_financier.comparaison import (CONVENTION_POURCENTAGE, Exercice, LigneComparaison, ResultatComparaison,
@@ -49,7 +50,7 @@ from controle_financier.cloture import controler_cloture
 from controle_financier.configuration import charger_configuration
 from controle_financier.controles import LIBELLE_TRESORERIE_NETTE, ResultatControle, controle_tresorerie_nette, controles_croises
 from controle_financier.diagnostic import DIAGNOSTIC_PAR_DEFAUT, charger_regles, evaluer_diagnostic
-from controle_financier.financement import TableauFinancement, calculer_partie_1, non_calcule
+from controle_financier.financement import TableauFinancement, calculer_tableau_financement, non_calcule
 from controle_financier.informations import ResultatInformations, lire_informations
 from controle_financier.ratios import ResultatRatios, calculer_ratios
 from controle_financier.montants import montant_en_texte
@@ -58,7 +59,7 @@ from controle_financier.soldes import controler_soldes_anormaux
 
 VERSION_FORMAT = "1.4"   # 1.1 : identifiant stable, champ et action_suggeree ; 1.2 : bilan, ratios, diagnostic ;
                          # 1.3 : balance N−1 (meta.balance_precedente, exercice_precedent) et comparaison ;
-                         # 1.4 : tableau de financement, partie 1 (meta.informations_complementaires)
+                         # 1.4 : tableau de financement (meta.informations_complementaires) ; partie 2 au lot F2
 CONFIG_PAR_DEFAUT = Path(__file__).resolve().parents[2] / "config" / "plan_sig.toml"
 CODES_SORTIE = {"ok": 0, "avertissements": 1, "bloquant": 2}
 CODE_ERREUR_OPTIONS = 3   # options de la commande invalides (remplace le code 2 d'argparse)
@@ -230,8 +231,12 @@ class _AnalyseExercice:
     exercice: Exercice     # objets calculés, pour la comparaison
 
 
-def _analyser_balance(fichier: Path, config, anomalies: list[Anomalie]) -> _AnalyseExercice:
+def _analyser_balance(fichier: Path, config, anomalies: list[Anomalie],
+                      effets_escomptes: Decimal = Decimal("0")) -> _AnalyseExercice:
     """Contrôles et calculs d'une balance ; « anomalies » contient déjà celles de la configuration.
+
+    « effets_escomptes » : effets escomptés non échus du fichier d'informations, ajoutés au bilan
+    fonctionnel (bilan.comptes_effets_escomptes) ; 0 sans fichier d'informations.
 
     Le diagnostic n'est pas évalué ici : il attend la comparaison N / N−1 (règles d'évolution).
     """
@@ -260,7 +265,8 @@ def _analyser_balance(fichier: Path, config, anomalies: list[Anomalie]) -> _Anal
             anomalies.extend(res_sig.anomalies)
             res_caf = calculer_caf(balance, config)
             anomalies.extend(controler_soldes_anormaux(balance, config))
-            bilan = calculer_bilan_fonctionnel(balance, config, res_sig, tuple(anomalies))
+            bilan = calculer_bilan_fonctionnel(balance, config, res_sig, tuple(anomalies),
+                                               comptes_effets_escomptes(config, effets_escomptes))
             anomalies.extend(bilan.anomalies)       # comptes de bilan non rattachés, BILAN_NON_CONFIGURE
 
             res_controles = controles_croises(balance, config, res_sig, res_caf, tuple(anomalies))
@@ -344,6 +350,9 @@ def _tableau_vers_dict(t: TableauFinancement) -> dict:
     return {
         "calcule": t.calcule,
         "raison": t.raison,
+        "statut": t.statut,
+        "ecart_variation_fr": _texte(t.ecart_variation_fr),
+        "message": t.message,
         "partie_1": None if p is None else {
             "emplois": [_ligne_financement_vers_dict(x) for x in p.emplois],
             "ressources": [_ligne_financement_vers_dict(x) for x in p.ressources],
@@ -351,6 +360,33 @@ def _tableau_vers_dict(t: TableauFinancement) -> dict:
             "total_ressources": _texte(p.total_ressources),
             "variation_fr": _texte(p.variation_fr),
             "sens_variation_fr": p.sens,
+        },
+        "partie_2": None if t.partie_2 is None else {
+            "groupes": [
+                {
+                    "code": g.code,
+                    "libelle": g.libelle,
+                    "lignes": [
+                        {
+                            "code": x.code,
+                            "libelle": x.libelle,
+                            "besoin": _texte(x.besoin),
+                            "degagement": _texte(x.degagement),
+                            "postes": [
+                                {"code": v.code, "libelle": v.libelle, "n_1": _texte(v.n_1), "n": _texte(v.n),
+                                 "variation": _texte(v.variation)}
+                                for v in x.postes
+                            ],
+                        }
+                        for x in g.lignes
+                    ],
+                    "total_besoins": _texte(g.total_besoins),
+                    "total_degagements": _texte(g.total_degagements),
+                    "solde": _texte(g.solde),
+                }
+                for g in t.partie_2.groupes
+            ],
+            "total": _texte(t.partie_2.total),
         },
         "controles": [
             {"code": c.code, "libelle": c.libelle, "statut": c.statut, "attendu": _texte(c.attendu),
@@ -378,7 +414,7 @@ def _calculer_tableau(config, n: Exercice, precedent: Exercice | None,
     for e in (n, precedent):
         if not (e.sig and e.sig.calcule and e.caf and e.caf.calcule and e.bilan and e.bilan.calcule):
             return non_calcule("calculs_non_disponibles")
-    return calculer_partie_1(config, n, precedent, lecture.informations)
+    return calculer_tableau_financement(config, n, precedent, lecture.informations)
 
 
 def analyser(fichier: str | Path, chemin_configuration: str | Path, date_execution: str,
@@ -404,12 +440,21 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
     anomalies.extend(res_regles.anomalies)
     regles = res_regles.regles
 
-    analyse = _analyser_balance(fichier, config, anomalies)
+    # Le fichier d'informations est lu d'abord : ses effets escomptés entrent dans les bilans.
+    lecture_informations = None
+    if fichier_informations is not None:
+        fichier_informations = Path(fichier_informations)
+        lecture_informations = lire_informations(fichier_informations)
+    informations = lecture_informations.informations if lecture_informations else None
+    effets = informations.effets_escomptes_non_echus if informations else None
+    zero = Decimal("0")
+
+    analyse = _analyser_balance(fichier, config, anomalies, effets[0] if effets else zero)
 
     comparaison = exercice_precedent = meta_precedente = resultat_comparaison = exercice_n_1 = None
     if fichier_precedent is not None:
         fichier_precedent = Path(fichier_precedent)
-        precedente = _analyser_balance(fichier_precedent, config, [])
+        precedente = _analyser_balance(fichier_precedent, config, [], effets[1] if effets else zero)
         meta_precedente = {
             "fichier": fichier_precedent.name,
             "sha256": _empreinte(fichier_precedent),
@@ -429,10 +474,7 @@ def analyser(fichier: str | Path, chemin_configuration: str | Path, date_executi
 
     tableau = meta_informations = None
     if fichier_informations is not None or fichier_precedent is not None:
-        lecture_informations = None
-        if fichier_informations is not None:
-            fichier_informations = Path(fichier_informations)
-            lecture_informations = lire_informations(fichier_informations)
+        if lecture_informations is not None:
             anomalies.extend(lecture_informations.anomalies)
             meta_informations = {"fichier": fichier_informations.name, "sha256": lecture_informations.sha256}
         n = replace(analyse.exercice, bloquant=analyse.exercice.bloquant or config is None)

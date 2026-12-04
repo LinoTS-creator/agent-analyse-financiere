@@ -103,7 +103,7 @@ python -m controle_financier balance.csv -o resultat.json
 |---|---|
 | `-o fichier.json` | fichier JSON à écrire (sans `-o` : JSON affiché à l'écran) |
 | `--precedente balance_n_1.csv` | balance de l'exercice précédent : comparaison N / N−1 et règles d'évolution du diagnostic |
-| `--informations informations.toml` | informations complémentaires (avec `--precedente`) : tableau de financement, partie 1 |
+| `--informations informations.toml` | informations complémentaires (avec `--precedente`) : tableau de financement, parties 1 et 2 ; effets escomptés non échus ajoutés au bilan fonctionnel |
 | `--config chemin.toml` | autre fichier de configuration (par défaut `config/plan_sig.toml`) |
 | `--diagnostic chemin.toml` | autre fichier de règles du diagnostic (par défaut `config/diagnostic.toml`) |
 | `--date 2026-11-25T10:00:00+01:00` | date inscrite dans le résultat (par défaut : maintenant, en UTC) |
@@ -335,11 +335,12 @@ rattachement des racines de comptes aux rubriques, formules des SIG et de la
 CAF, sens normal des classes, exceptions de solde anormal, comptes 12x, code du
 SIG « résultat net », et (section `[bilan]`, étape 3) rattachement des comptes
 de bilan aux postes du bilan fonctionnel. Référentiel : `PCG_historique` (avec
-79 et 675/775). Version actuelle : `1.1` ; la version 1.0 a été validée sur le
+79 et 675/775). Version actuelle : `1.2` ; la version 1.0 a été validée sur le
 sujet DCG 2023 UE6 (0.7 : section `[bilan]` ; 0.8 : postes des ratios dans
 `[bilan]` et section `[ratios]` ; 0.9 : table `[ratios.elements]` ; 1.0 :
-validation ci-dessous ; 1.1 : section `[tableau_financement]`, sans changement
-des SIG, du bilan ni des ratios). La
+validation ci-dessous ; 1.1 : section `[tableau_financement]` ; 1.2 : clé
+`ligne_tableau_financement` des postes du circulant et postes des effets
+escomptés ; sans fichier d'informations, SIG, bilan et ratios inchangés). La
 section `[bilan]` est facultative : sans elle, les comptes de bilan ne sont pas
 classés.
 
@@ -400,7 +401,7 @@ négative (−223 000), capacité de remboursement 3,84 ans (765 000 ÷ 199 200)
 autonomie financière 45,63 %, délai clients 110,39 jours, rotation des
 marchandises 273,60 jours.
 
-### Comparaison 2022 / 2021 et tableau de financement (lots C1 à F1)
+### Comparaison 2022 / 2021 et tableau de financement (lots C1 à F2)
 
 Balance 2021 reconstituée à partir des documents 1, 2, 3 et 5 du sujet
 (`tests/donnees/dcg2023_marine_services_2021.csv`), avec quatre hypothèses
@@ -416,7 +417,16 @@ des charges externes ; 6817). Retrouvés :
 - la partie 1 du document 6 (emplois 370 500, ressources 719 500, variation
   du FR 349 000 = 1 011 000 − 662 000) et les trois montants de la question 4
   du corrigé (distributions 20 000, remboursements 90 000, autres capitaux
-  propres 90 000), déduits des balances.
+  propres 90 000), déduits des balances ;
+- la partie 2 du document 6, avec les conventions du sujet et les effets
+  escomptés du document 5 (A −291 400, B −31 600, C −26 000, total −349 000) ;
+  avec ces mêmes données, le bilan fonctionnel donne exactement le corrigé :
+  BFRE 1 243 000, BFRHE 22 000, trésorerie nette −254 000.
+
+Si la variation du FR de la partie 1 ne correspond pas à FR(N) − FR(N−1), le
+tableau porte le statut `non_conforme`, l'écart et la phrase « Le tableau ne
+boucle pas : une information complémentaire manque ou est fausse (cession,
+acquisition, emprunt). »
 
 **Acquisitions corporelles non vérifiables (écart de 2 000 €).** La variation
 brute des immobilisations corporelles vaut 780 000 − 645 000 = 135 000 : pour

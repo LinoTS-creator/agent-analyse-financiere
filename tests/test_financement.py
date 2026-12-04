@@ -123,13 +123,15 @@ def test_partie_1_calculee_a_la_main(tmp_path):
     assert (p["total_emplois"], p["total_ressources"], p["variation_fr"], p["sens_variation_fr"]) == \
         ("11000.00", "20800.00", "9800.00", "ressource_nette")
     assert all(c["statut"] == "conforme" for c in t["controles"])
+    assert (t["statut"], t["ecart_variation_fr"], t["message"]) == ("conforme", "0.00", None)
     assert codes(r) == [] and r["statut_global"] == "ok"
 
 
 def test_controles_du_cas_nominal(tmp_path):
     c = controles(tableau(tmp_path))
     assert list(c) == ["variation_fr", "prix_cession_775", "acquisitions_incorporelles", "acquisitions_corporelles",
-                       "acquisitions_financieres", "dividendes", "remboursements"]
+                       "acquisitions_financieres", "dividendes", "remboursements",
+                       "partie_2"]                                  # lot F2 : contrôle de la partie 2
     # FR N − FR N−1 = 21 300 − 11 500 = 9 800
     assert (c["variation_fr"]["attendu"], c["variation_fr"]["obtenu"], c["variation_fr"]["ecart"]) == \
         ("9800.00", "9800.00", "0.00")
@@ -179,6 +181,12 @@ def test_acquisition_oubliee_revelee_par_la_variation_du_fr(tmp_path):
     c = controles(r)["variation_fr"]
     assert (c["statut"], c["attendu"], c["obtenu"], c["ecart"]) == ("ecart", "9800.00", "16800.00", "7000.00")
     assert controles(r)["acquisitions_corporelles"]["statut"] == "non_verifiable"
+    # Le tableau ne doit pas avoir l'air fiable : statut non conforme, écart et phrase.
+    t = r["tableau_financement"]
+    assert (t["statut"], t["ecart_variation_fr"], t["message"]) == (
+        "non_conforme", "7000.00",
+        "Le tableau ne boucle pas : une information complémentaire manque ou est fausse "
+        "(cession, acquisition, emprunt).")
     a = [x for x in r["anomalies"] if x["code"] == "TABLEAU_FINANCEMENT_ECART"]
     assert [(x["identifiant"], x["gravite"], x["ecart"]) for x in a] == [
         ("TABLEAU_FINANCEMENT_ECART:-:variation_fr", "avertissement", "7000.00")]
@@ -270,8 +278,10 @@ def test_sans_balance_precedente_ni_informations(tmp_path):
 def test_balance_precedente_sans_informations(tmp_path):
     r = analyser(ecrire_csv(tmp_path, COURANTE, "n.csv"), CONFIG, DATE,
                  fichier_precedent=ecrire_csv(tmp_path, PRECEDENTE, "n_1.csv"))
-    assert r["tableau_financement"] == {"calcule": False, "raison": "informations_absentes",
-                                        "partie_1": None, "controles": []}
+    assert r["tableau_financement"] == {"calcule": False, "raison": "informations_absentes", "statut": None,
+                                        "ecart_variation_fr": None, "message": None,
+                                        "partie_1": None, "partie_2": None,      # lot F2
+                                        "controles": []}
 
 
 def test_informations_sans_balance_precedente(tmp_path):
@@ -339,3 +349,138 @@ def test_commande_avec_informations(tmp_path):
     assert code == 0
     assert sortie.read_text(encoding="utf-8") == vers_json(
         analyser(n, CONFIG, DATE, fichier_precedent=n_1, fichier_informations=chemin))
+
+
+# ==========================================================================
+# Lot F2 : partie 2 et effets escomptés non échus
+# ==========================================================================
+# Mêmes opérations, avec des tiers ; seule la trésorerie change en contrepartie : le FR est inchangé.
+#   N−1 : clients 1 000, fournisseurs 2 000, concours bancaires 1 500 ;
+#         banque 11 500 − 1 000 + 2 000 + 1 500 = 14 000.
+#   N   : clients 3 000, fournisseurs 1 000, fournisseur d'immobilisations 500 ;
+#         banque 21 300 − 3 000 + 1 000 + 500 = 19 800.
+# Partie 2 :
+#   A  créances 3 000 − 1 000 = +2 000 (besoin) ; dettes 1 000 − 2 000 = −1 000 (besoin 1 000)
+#      A = 0 − 3 000 = −3 000
+#   B  autres créditeurs (404) +500 (dégagement)                   B = +500
+#   C  disponibilités 19 800 − 14 000 = +5 800 (besoin) ;
+#      concours 0 − 1 500 = −1 500 (besoin 1 500)                  C = −7 300
+#   A + B + C = −3 000 + 500 − 7 300 = −9 800 = −(21 300 − 11 500).
+TIERS_N_1 = [("411", "Clients", "1000", "0"), ("401", "Fournisseurs", "0", "2000"),
+             ("519", "Concours bancaires", "0", "1500")]
+TIERS_N = [("411", "Clients", "3000", "0"), ("401", "Fournisseurs", "0", "1000"),
+           ("404", "Fournisseurs d'immobilisations", "0", "500")]
+PRECEDENTE_TIERS = [(c, l, "14000" if c == "512" else d, k) for c, l, d, k in PRECEDENTE] + TIERS_N_1
+COURANTE_TIERS = [(c, l, "19800" if c == "512" else d, k) for c, l, d, k in COURANTE] + TIERS_N
+EFFETS = '\n[effets_escomptes_non_echus]\nn = "600"\nn_1 = "0"\n'
+
+
+def partie_2(r):
+    p = r["tableau_financement"]["partie_2"]
+    return {g["code"]: g for g in p["groupes"]}, p["total"]
+
+
+def lignes_2(groupe):
+    return {x["code"]: (x["besoin"], x["degagement"]) for x in groupe["lignes"]}
+
+
+def test_partie_2_calculee_a_la_main(tmp_path):
+    r = tableau(tmp_path, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS)
+    g, total = partie_2(r)
+    assert list(g) == ["exploitation", "hors_exploitation", "tresorerie"]
+    assert lignes_2(g["exploitation"]) == {
+        "stocks": ("0.00", "0.00"), "avances_versees": ("0.00", "0.00"),
+        "creances_exploitation": ("2000.00", "0.00"), "avances_recues": ("0.00", "0.00"),
+        "dettes_exploitation": ("1000.00", "0.00"),
+    }
+    assert (g["exploitation"]["total_besoins"], g["exploitation"]["total_degagements"], g["exploitation"]["solde"]) == \
+        ("3000.00", "0.00", "-3000.00")
+    assert lignes_2(g["hors_exploitation"]) == {"autres_debiteurs": ("0.00", "0.00"), "autres_crediteurs": ("0.00", "500.00")}
+    assert g["hors_exploitation"]["solde"] == "500.00"
+    assert lignes_2(g["tresorerie"]) == {"disponibilites": ("5800.00", "0.00"), "concours_bancaires": ("1500.00", "0.00")}
+    assert g["tresorerie"]["solde"] == "-7300.00"
+    assert total == "-9800.00"
+    c = controles(r)["partie_2"]
+    assert (c["statut"], c["attendu"], c["obtenu"]) == ("conforme", "-9800.00", "-9800.00")
+    assert r["tableau_financement"]["partie_1"]["variation_fr"] == "9800.00"       # partie 1 inchangée
+
+
+def test_partie_2_detail_par_poste(tmp_path):
+    g, _ = partie_2(tableau(tmp_path, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS))
+    dettes = next(x for x in g["exploitation"]["lignes"] if x["code"] == "dettes_exploitation")
+    fournisseurs = next(p for p in dettes["postes"] if p["code"] == "dettes_fournisseurs")
+    assert (fournisseurs["n_1"], fournisseurs["n"], fournisseurs["variation"]) == ("2000.00", "1000.00", "-1000.00")
+    assert {p["code"] for p in dettes["postes"]} == {
+        "dettes_fournisseurs", "dettes_sociales", "dettes_fiscales_exploitation", "produits_constates_avance"}
+
+
+def test_effets_escomptes_ajoutes_au_bilan_et_a_la_partie_2(tmp_path):
+    # 600 d'effets escomptés non échus en N (0 en N−1) : clients +600 et concours +600.
+    #   BFRE +600 ; trésorerie nette −600 ; FR inchangé.
+    #   Partie 2 : créances 2 000 + 600 = 2 600 (besoin) → A = −3 600 ;
+    #   concours 600 − 1 500 = −900 (besoin 900) → C = −5 800 − 900 = −6 700 ;
+    #   A + B + C = −3 600 + 500 − 6 700 = −9 800 (inchangé).
+    sans = tableau(tmp_path, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS)
+    avec = tableau(tmp_path, INFORMATIONS + EFFETS, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS)
+    b0, b1 = sans["bilan_fonctionnel"], avec["bilan_fonctionnel"]
+    assert D(b1["bfre"]) - D(b0["bfre"]) == D("600")
+    assert D(b1["tresorerie_nette"]["par_tresorerie_active_moins_passive"]) - \
+        D(b0["tresorerie_nette"]["par_tresorerie_active_moins_passive"]) == D("-600")
+    assert b1["fr"] == b0["fr"]
+    g, total = partie_2(avec)
+    assert lignes_2(g["exploitation"])["creances_exploitation"] == ("2600.00", "0.00")
+    assert lignes_2(g["tresorerie"])["concours_bancaires"] == ("900.00", "0.00")
+    assert (g["exploitation"]["solde"], g["tresorerie"]["solde"], total) == ("-3600.00", "-6700.00", "-9800.00")
+
+
+def test_effets_escomptes_marques_information_complementaire(tmp_path):
+    r = tableau(tmp_path, INFORMATIONS + EFFETS, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS)
+    masses = r["bilan_fonctionnel"]["masses"]
+    clients = next(p for p in masses["actif_circulant_exploitation"]["postes"] if p["code"] == "creances_clients")
+    concours = next(p for p in masses["tresorerie_passive"]["postes"] if p["code"] == "concours_bancaires")
+    for poste in (clients, concours):
+        eene = [c for c in poste["comptes"] if c["numero_compte"] == "EENE"]
+        assert [(c["libelle"], c["montant"], c["ligne"]) for c in eene] == [
+            ("Effets escomptés non échus (information complémentaire)", "600.00", None)]
+    # N−1 : 0 → aucune ligne ajoutée.
+    precedent = r["exercice_precedent"]["bilan_fonctionnel"]["masses"]
+    assert not [c for m in precedent.values() for p in m["postes"] for c in p["comptes"] if c["numero_compte"] == "EENE"]
+
+
+def test_sans_fichier_d_informations_bilan_inchange(tmp_path):
+    seul = analyser(ecrire_csv(tmp_path, COURANTE_TIERS, "n.csv"), CONFIG, DATE)
+    avec = tableau(tmp_path, INFORMATIONS + EFFETS, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS)
+    assert not [c for m in seul["bilan_fonctionnel"]["masses"].values() for p in m["postes"] for c in p["comptes"]
+                if c["numero_compte"] == "EENE"]
+    assert D(avec["bilan_fonctionnel"]["bfre"]) - D(seul["bilan_fonctionnel"]["bfre"]) == D("600")
+
+
+def test_effets_escomptes_de_n_1_dans_le_bilan_n_1(tmp_path):
+    # n_1 = 400 : bilan N−1 BFRE +400 ; partie 2 : créances 2 600 − 400 = 2 200 (besoin).
+    infos = INFORMATIONS + EFFETS.replace('n_1 = "0"', 'n_1 = "400"')
+    r = tableau(tmp_path, infos, n=COURANTE_TIERS, n_1=PRECEDENTE_TIERS)
+    g, total = partie_2(r)
+    assert lignes_2(g["exploitation"])["creances_exploitation"] == ("2200.00", "0.00")
+    # concours : (0 + 600) − (1 500 + 400) = −1 300 (besoin 1 300)
+    assert lignes_2(g["tresorerie"])["concours_bancaires"] == ("1300.00", "0.00")
+    assert total == "-9800.00"
+
+
+@pytest.mark.parametrize("avant, apres, message", [
+    ('ligne_tableau_financement = "stocks"', 'ligne_tableau_financement = "stock"', "« stock », inconnue"),
+    ('ligne_tableau_financement = "stocks"', 'ligne_tableau_financement = "dettes_exploitation"',
+     "qui est une ligne de la masse « passif_circulant_exploitation »"),
+    ('ligne_tableau_financement = "stocks"\n', "",
+     "Le poste de bilan « stocks » (masse « actif_circulant_exploitation ») n'a pas de ligne_tableau_financement"),
+    ('poste_effets_escomptes_actif = "creances_clients"', 'poste_effets_escomptes_actif = "disponibilites"',
+     "le poste « disponibilites » n'est pas en « actif_circulant_exploitation »"),
+])
+def test_configuration_de_la_partie_2_invalide(tmp_path, avant, apres, message):
+    from controle_financier.configuration import charger_configuration
+    texte = CONFIG.read_text(encoding="utf-8")
+    assert texte.count(avant) == 1
+    config = tmp_path / "config.toml"
+    config.write_text(texte.replace(avant, apres), encoding="utf-8")
+    r = charger_configuration(config)
+    assert r.configuration is None
+    assert any(message in a.message for a in r.anomalies), [a.message for a in r.anomalies]

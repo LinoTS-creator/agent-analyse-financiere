@@ -57,7 +57,7 @@ def lignes(t):
 
 
 def test_tableau_calcule_sans_anomalie(r, t):
-    assert (t["calcule"], t["raison"]) == (True, None)
+    assert (t["calcule"], t["raison"], t["statut"], t["message"]) == (True, None, "conforme", None)
     assert r["statut_global"] == "ok" and r["anomalies"] == []
 
 
@@ -171,3 +171,95 @@ def test_controles_sur_le_sujet(t):
     # Dividendes du document 6 (20 000) = distributions déduites des balances
     assert c["dividendes"]["statut"] == "conforme"
     assert c["remboursements"]["statut"] == "conforme"
+
+
+# ==========================================================================
+# Partie 2 (lot F2) : document 6, avec les conventions du sujet
+# ==========================================================================
+# Conventions du sujet (configuration_du_sujet, tests/test_reference_dcg2023.py) : VMP hors
+# exploitation, écarts de conversion actif et passif en exploitation ; plus les effets escomptés
+# non échus du document 5 (20 000 en 2022, 0 en 2021), donnés par le fichier d'informations.
+#
+# A exploitation
+#   stocks (brut)       (5 000 + 5 000 + 700 000) − (5 000 + 5 000 + 630 000) = 70 000       besoin
+#   avances versées     9 000 − 5 000 = 4 000                                                besoin
+#   créances            clients 853 000 − 643 000 = 210 000 ; charges constatées d'avance
+#                       8 000 − 7 000 = 1 000 ; écarts de conversion actif +30 000 ;
+#                       effets escomptés +20 000                          = 261 000          besoin
+#   avances reçues      12 000 − 0 = 12 000                                                  dégagement
+#   dettes              fournisseurs 187 000 − 221 400 = −34 400 ; fiscales et sociales
+#                       140 000 − 120 000 = +20 000 ; produits constatés d'avance +1 000 ;
+#                       écarts de conversion passif +45 000               = 31 600           dégagement
+#   A = (12 000 + 31 600) − (70 000 + 4 000 + 261 000) = 43 600 − 335 000 = −291 400
+# B hors exploitation
+#   autres débiteurs    créances diverses 10 000 − 20 000 = −10 000 ; capital appelé non versé
+#                       +20 000 ; VMP 11 000 − 2 000 = +9 000             = 19 000           besoin
+#   autres créditeurs   fournisseurs d'immobilisations 2 000 − 7 000 = −5 000 ; impôt sur les
+#                       bénéfices 5 000 − 16 000 = −11 000 ; intérêts courus 12 000 − 8 600
+#                       = +3 400                                          = −12 600          besoin 12 600
+#   B = 0 − 31 600 = −31 600
+# C trésorerie
+#   disponibilités      66 000 − 24 000 = 42 000                                             besoin
+#   concours bancaires  (300 000 + 20 000) − 304 000 = 16 000                                dégagement
+#   C = 16 000 − 42 000 = −26 000
+# A + B + C = −349 000 = −variation du FR.
+from test_reference_dcg2023 import configuration_du_sujet  # noqa: E402
+
+DOCUMENT_6_PARTIE_2 = {
+    "exploitation": ({"stocks": ("70000", "0"), "avances_versees": ("4000", "0"),
+                      "creances_exploitation": ("261000", "0"), "avances_recues": ("0", "12000"),
+                      "dettes_exploitation": ("0", "31600")}, "335000", "43600", "-291400"),
+    "hors_exploitation": ({"autres_debiteurs": ("19000", "0"), "autres_crediteurs": ("12600", "0")},
+                          "31600", "0", "-31600"),
+    "tresorerie": ({"disponibilites": ("42000", "0"), "concours_bancaires": ("0", "16000")},
+                   "42000", "16000", "-26000"),
+}
+
+
+@pytest.fixture(scope="module")
+def r_sujet(tmp_path_factory):
+    config = configuration_du_sujet(tmp_path_factory.mktemp("config_sujet"))
+    return analyser(DONNEES / "dcg2023_marine_services.csv", config, DATE, REGLES,
+                    fichier_precedent=DONNEES / "dcg2023_marine_services_2021.csv",
+                    fichier_informations=DONNEES / "dcg2023_marine_services_informations.toml")
+
+
+@pytest.mark.parametrize("groupe", DOCUMENT_6_PARTIE_2)
+def test_partie_2_du_document_6(r_sujet, groupe):
+    lignes_attendues, besoins, degagements, solde = DOCUMENT_6_PARTIE_2[groupe]
+    g = next(x for x in r_sujet["tableau_financement"]["partie_2"]["groupes"] if x["code"] == groupe)
+    obtenues = {x["code"]: (x["besoin"], x["degagement"]) for x in g["lignes"]}
+    assert set(obtenues) == set(lignes_attendues)
+    for code, (besoin, degagement) in lignes_attendues.items():
+        assert egal(obtenues[code][0], besoin) and egal(obtenues[code][1], degagement), code
+    assert egal(g["total_besoins"], besoins) and egal(g["total_degagements"], degagements)
+    assert egal(g["solde"], solde)
+
+
+def test_partie_2_total_egal_a_moins_la_variation_du_fr(r_sujet):
+    t = r_sujet["tableau_financement"]
+    assert egal(t["partie_2"]["total"], "-349000")
+    assert egal(t["partie_1"]["variation_fr"], "349000")
+    c = {x["code"]: x for x in t["controles"]}
+    assert c["partie_2"]["statut"] == c["variation_fr"]["statut"] == "conforme"
+    assert t["statut"] == "conforme"
+    assert r_sujet["statut_global"] == "ok" and r_sujet["anomalies"] == []
+
+
+def test_bilan_avec_conventions_et_effets_escomptes_egal_au_corrige(r_sujet):
+    # Corrigé, question 2 : FRNG 1 011 000 ; BFRE 1 630 000 − 387 000 = 1 243 000 ;
+    # BFRHE 41 000 − 19 000 = 22 000 ; TN 66 000 − 320 000 = −254 000 (par les deux calculs).
+    # Avant les effets escomptés : BFRE 1 223 000 et TN −234 000 (tests/test_reference_dcg2023.py).
+    b = r_sujet["bilan_fonctionnel"]
+    assert egal(b["fr"], "1011000")
+    assert egal(b["bfre"], "1243000")
+    assert egal(b["bfrhe"], "22000")
+    assert egal(b["tresorerie_nette"]["par_fr_moins_bfr"], "-254000")
+    assert egal(b["tresorerie_nette"]["par_tresorerie_active_moins_passive"], "-254000")
+
+
+def test_partie_2_avec_notre_configuration_boucle_aussi(t):
+    # Avec notre configuration (VMP en trésorerie, écarts de conversion hors exploitation), les
+    # lignes diffèrent du document 6, mais A + B + C vaut toujours −349 000.
+    assert egal(t["partie_2"]["total"], "-349000")
+    assert next(x for x in t["controles"] if x["code"] == "partie_2")["statut"] == "conforme"

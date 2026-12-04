@@ -1,4 +1,5 @@
-"""Tableau de financement, partie 1 (lot F1) : emplois, ressources, variation du fonds de roulement.
+"""Tableau de financement (lots F1 et F2) : partie 1 (emplois, ressources, variation du FR) et
+partie 2 (variation du fonds de roulement : exploitation, hors exploitation, trésorerie).
 
 Modèle du PCG. Entrées : les deux exercices déjà analysés (balance, SIG, CAF, bilan fonctionnel)
 et le fichier d'informations complémentaires (informations.py). Montants exacts en Decimal ;
@@ -27,6 +28,15 @@ Contrôles (écart = obtenu − attendu, tolérance 0,01 €) :
                        « non_verifiable » si la valeur brute cédée n'est pas fournie ;
   dividendes           montant du fichier = distributions déduites des balances (s'il est fourni) ;
   remboursements       remboursement négatif signalé (nouveaux emprunts probablement sous-estimés).
+  partie_2             A + B + C = −(FR(N) − FR(N−1)) des bilans fonctionnels (contrôle de calcul).
+
+Partie 2 (lot F2), à partir des bilans fonctionnels N et N−1 (valeurs brutes, effets escomptés
+non échus compris) : chaque poste du circulant et de la trésorerie porte une ligne du modèle du
+PCG (clé ligne_tableau_financement). Variation d'une ligne = somme des variations (N − N−1) de
+ses postes. À l'actif, une hausse est un besoin et une baisse un dégagement ; au passif, une
+hausse est un dégagement et une baisse un besoin. Solde de chaque groupe = dégagements − besoins
+(A exploitation, B hors exploitation, C trésorerie) ; A + B + C = − variation du FR.
+
 Un contrôle en écart produit TABLEAU_FINANCEMENT_ECART ; un remboursement négatif,
 REMBOURSEMENT_NEGATIF (avertissements : le calcul est fait, la donnée saisie est à vérifier).
 
@@ -38,7 +48,7 @@ from decimal import Decimal
 
 from controle_financier.anomalies import Anomalie, creer_anomalie
 from controle_financier.comparaison import Exercice
-from controle_financier.configuration import NATURES_IMMOBILISATIONS, Configuration
+from controle_financier.configuration import LIGNES_PARTIE_2, MASSES_BILAN, MASSES_PARTIE_2, NATURES_IMMOBILISATIONS, Configuration
 from controle_financier.informations import InformationsComplementaires
 from controle_financier.montants import ecart, ecart_acceptable, montant_en_texte
 from controle_financier.ratios import somme_comptes
@@ -85,6 +95,51 @@ class Partie1:
     sens: str                        # "ressource_nette" ou "emploi_net"
 
 
+GROUPES_PARTIE_2 = {
+    "exploitation": "Variations « exploitation »",
+    "hors_exploitation": "Variations « hors exploitation »",
+    "tresorerie": "Variations « trésorerie »",
+}
+
+
+@dataclass(frozen=True)
+class PosteVariation:
+    code: str
+    libelle: str
+    n_1: Decimal
+    n: Decimal
+    variation: Decimal               # N − N−1, dans le sens du côté du poste
+
+
+@dataclass(frozen=True)
+class LignePartie2:
+    code: str
+    libelle: str
+    besoin: Decimal                  # 0 si dégagement
+    degagement: Decimal              # 0 si besoin
+    postes: tuple[PosteVariation, ...]
+
+
+@dataclass(frozen=True)
+class GroupePartie2:
+    code: str
+    libelle: str
+    lignes: tuple[LignePartie2, ...]
+    total_besoins: Decimal
+    total_degagements: Decimal
+    solde: Decimal                   # dégagements − besoins
+
+
+@dataclass(frozen=True)
+class Partie2:
+    groupes: tuple[GroupePartie2, ...]
+    total: Decimal                   # A + B + C
+
+
+MESSAGE_NON_CONFORME = ("Le tableau ne boucle pas : une information complémentaire manque ou est fausse "
+                        "(cession, acquisition, emprunt).")
+
+
 @dataclass(frozen=True)
 class TableauFinancement:
     calcule: bool
@@ -92,6 +147,12 @@ class TableauFinancement:
     partie_1: Partie1 | None
     controles: tuple[ControleFinancement, ...]
     anomalies: tuple[Anomalie, ...]
+    # Statut : « conforme » si la variation du FR de la partie 1 = FR(N) − FR(N−1) des bilans,
+    # « non_conforme » sinon (avec l'écart et MESSAGE_NON_CONFORME) ; None si non calculé.
+    statut: str | None = None
+    ecart_variation_fr: Decimal | None = None
+    message: str | None = None
+    partie_2: Partie2 | None = None
 
 
 def non_calcule(raison: str) -> TableauFinancement:
@@ -115,10 +176,41 @@ def _racines(racines: tuple[str, ...]) -> str:
     return ", ".join(racines)
 
 
-def calculer_partie_1(
+def calculer_partie_2(configuration: Configuration, n: Exercice, precedent: Exercice) -> Partie2:
+    """Partie 2 à partir des deux bilans fonctionnels (fonction pure)."""
+    precedents = {p.code: p.montant for m in precedent.bilan.masses.values() for p in m.postes}
+    postes_par_ligne: dict[str, list[PosteVariation]] = {code: [] for code in LIGNES_PARTIE_2}
+    for masse in n.bilan.masses.values():
+        if masse.code not in MASSES_PARTIE_2:
+            continue
+        for poste in masse.postes:
+            ligne = configuration.postes_bilan[poste.code].ligne_tableau_financement
+            avant = precedents.get(poste.code, ZERO)
+            postes_par_ligne[ligne].append(
+                PosteVariation(poste.code, poste.libelle, avant, poste.montant, poste.montant - avant))
+
+    groupes: list[GroupePartie2] = []
+    for groupe, libelle_groupe in GROUPES_PARTIE_2.items():
+        lignes: list[LignePartie2] = []
+        for code, (groupe_ligne, masse, libelle) in LIGNES_PARTIE_2.items():
+            if groupe_ligne != groupe:
+                continue
+            variation = sum((x.variation for x in postes_par_ligne[code]), ZERO)
+            if MASSES_BILAN[masse] == "actif":          # hausse d'un actif : besoin
+                besoin, degagement = (variation, ZERO) if variation >= ZERO else (ZERO, -variation)
+            else:                                       # hausse d'un passif : dégagement
+                besoin, degagement = (ZERO, variation) if variation >= ZERO else (-variation, ZERO)
+            lignes.append(LignePartie2(code, libelle, besoin, degagement, tuple(postes_par_ligne[code])))
+        besoins = sum((x.besoin for x in lignes), ZERO)
+        degagements = sum((x.degagement for x in lignes), ZERO)
+        groupes.append(GroupePartie2(groupe, libelle_groupe, tuple(lignes), besoins, degagements, degagements - besoins))
+    return Partie2(tuple(groupes), sum((g.solde for g in groupes), ZERO))
+
+
+def calculer_tableau_financement(
     configuration: Configuration, n: Exercice, precedent: Exercice, informations: InformationsComplementaires,
 ) -> TableauFinancement:
-    """Partie 1 du tableau de financement et ses contrôles. Les exercices doivent être calculés."""
+    """Parties 1 et 2 du tableau de financement et leurs contrôles. Les exercices doivent être calculés."""
     p = configuration.tableau_financement
     r = p.racines
     info = informations
@@ -226,8 +318,14 @@ def calculer_partie_1(
     partie = Partie1(emplois, ressources, total_emplois, total_ressources, variation,
                      "ressource_nette" if variation >= ZERO else "emploi_net")
 
-    controles, anomalies = _controles(configuration, n, precedent, info, partie, distributions, remboursements)
-    return TableauFinancement(True, None, partie, controles, anomalies)
+    partie_2 = calculer_partie_2(configuration, n, precedent)
+    controles, anomalies = _controles(configuration, n, precedent, info, partie, distributions, remboursements,
+                                      partie_2)
+    boucle = next(c for c in controles if c.code == "variation_fr")
+    conforme = boucle.statut == "conforme"
+    return TableauFinancement(True, None, partie, controles, anomalies,
+                              "conforme" if conforme else "non_conforme", boucle.ecart,
+                              None if conforme else MESSAGE_NON_CONFORME, partie_2)
 
 
 def _comparer(code: str, libelle: str, attendu: Decimal, obtenu: Decimal) -> ControleFinancement:
@@ -236,7 +334,7 @@ def _comparer(code: str, libelle: str, attendu: Decimal, obtenu: Decimal) -> Con
                                ecart(attendu, obtenu), None)
 
 
-def _controles(configuration, n, precedent, info, partie, distributions, remboursements):
+def _controles(configuration, n, precedent, info, partie, distributions, remboursements, partie_2):
     p = configuration.tableau_financement
     controles: list[ControleFinancement] = []
 
@@ -279,6 +377,10 @@ def _controles(configuration, n, precedent, info, partie, distributions, rembour
     controles.append(ControleFinancement(
         "remboursements", "Remboursements de dettes financières positifs ou nuls",
         "conforme" if remboursements >= ZERO else "negatif", None, remboursements, None, None))
+
+    controles.append(_comparer(
+        "partie_2", "Partie 2 : A + B + C = −(FR(N) − FR(N−1)) des bilans fonctionnels",
+        -(n.bilan.fr - precedent.bilan.fr), partie_2.total))
 
     anomalies: list[Anomalie] = []
     for c in controles:

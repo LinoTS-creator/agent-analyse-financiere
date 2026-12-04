@@ -204,16 +204,19 @@ def configuration_du_sujet(tmp_path):
 [bilan.postes.vmp_hors_exploitation]
 libelle = "VMP classées hors exploitation (convention du sujet DCG 2023)"
 masse = "actif_circulant_hors_exploitation"
+ligne_tableau_financement = "autres_debiteurs"   # lot F2 : clé obligatoire avec [tableau_financement]
 racines = [{ racine = "503", commentaire = "Actions" }]
 
 [bilan.postes.ecarts_conversion_actif_exploitation]
 libelle = "Écarts de conversion actif en exploitation (convention du sujet DCG 2023)"
 masse = "actif_circulant_exploitation"
+ligne_tableau_financement = "creances_exploitation"   # lot F2 : clé obligatoire avec [tableau_financement]
 racines = [{ racine = "476", commentaire = "Différences de conversion actif" }]
 
 [bilan.postes.ecarts_conversion_passif_exploitation]
 libelle = "Écarts de conversion passif en exploitation (convention du sujet DCG 2023)"
 masse = "passif_circulant_exploitation"
+ligne_tableau_financement = "dettes_exploitation"   # lot F2 : clé obligatoire avec [tableau_financement]
 racines = [{ racine = "477", commentaire = "Différences de conversion passif" }]
 
 ''' + repere)

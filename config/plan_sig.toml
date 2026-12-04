@@ -1,7 +1,7 @@
 # =============================================================================
 # plan_sig.toml — Rattachement des comptes aux soldes intermédiaires de gestion
 # =============================================================================
-# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3 ; version 0.8 : postes des ratios dans [bilan], section [ratios] ; version 0.9 : table [ratios.elements] ; version 1.0 : validée sur le sujet DCG 2023 UE6, cas MARINE SERVICES, voir tests/test_reference_dcg2023.py ; version 1.1 : section [tableau_financement], partie 1, lot F1).
+# Structure validée (version 0.6 : ajout de sens_normal, sig_resultat_net, puis des cibles de ventilation ; retrait du 6083 ; version 0.7 : section [bilan], étape 3 ; version 0.8 : postes des ratios dans [bilan], section [ratios] ; version 0.9 : table [ratios.elements] ; version 1.0 : validée sur le sujet DCG 2023 UE6, cas MARINE SERVICES, voir tests/test_reference_dcg2023.py ; version 1.1 : section [tableau_financement], lot F1 ; version 1.2 : clé ligne_tableau_financement des postes du circulant et postes des effets escomptés, lot F2).
 #
 # Comment lire ce fichier
 # -----------------------
@@ -28,7 +28,7 @@
 # =============================================================================
 
 referentiel = "PCG_historique"          # PCG avant règlement ANC 2022-06 (avec 79 et 675/775). Une config "ANC_2022_06" pourra être ajoutée plus tard.
-version_configuration = "1.1" # 1.0 validée sur le sujet DCG 2023 UE6 ; 1.1 : section [tableau_financement] (lot F1).
+version_configuration = "1.2" # 1.0 validée sur le sujet DCG 2023 UE6 ; 1.1 et 1.2 : tableau de financement (lots F1, F2).
 
 [regles]
 classes_a_classer = ["6", "7"]                        # Classes dont chaque compte DOIT être rattaché à une rubrique.
@@ -611,6 +611,7 @@ racines = [
 [bilan.postes.stocks]
 libelle = "Stocks et en-cours (brut)"
 masse = "actif_circulant_exploitation"
+ligne_tableau_financement = "stocks"
 racines = [
   { racine = "3", commentaire = "31 à 38 : matières, approvisionnements, en-cours, produits, marchandises (39 : dépréciations, ressources stables)" },
 ]
@@ -618,6 +619,7 @@ racines = [
 [bilan.postes.fournisseurs_debiteurs]
 libelle = "Fournisseurs débiteurs, avances et acomptes versés sur commandes"
 masse = "actif_circulant_exploitation"
+ligne_tableau_financement = "avances_versees"
 racines = [
   { racine = "409", commentaire = "Fournisseurs débiteurs (avances, RRR à obtenir)", si_solde_inverse = "dettes_fournisseurs" },
 ]
@@ -625,6 +627,7 @@ racines = [
 [bilan.postes.creances_clients]
 libelle = "Créances clients et comptes rattachés"
 masse = "actif_circulant_exploitation"
+ligne_tableau_financement = "creances_exploitation"
 racines = [
   { racine = "41", commentaire = "411 clients, 413 effets à recevoir, 416 douteux, 418 produits non encore facturés (419 : passif)", si_solde_inverse = "avances_recues_clients" },
 ]
@@ -632,6 +635,7 @@ racines = [
 [bilan.postes.autres_creances_exploitation]
 libelle = "Autres créances d'exploitation (personnel, organismes sociaux, État)"
 masse = "actif_circulant_exploitation"
+ligne_tableau_financement = "creances_exploitation"
 racines = [
   { racine = "425",  commentaire = "Personnel, avances et acomptes", si_solde_inverse = "dettes_sociales" },
   { racine = "4456", commentaire = "TVA déductible, crédit de TVA (44562 sur immobilisations : hors exploitation)", si_solde_inverse = "dettes_fiscales_exploitation" },
@@ -641,6 +645,7 @@ racines = [
 [bilan.postes.charges_constatees_avance]
 libelle = "Charges constatées d'avance"
 masse = "actif_circulant_exploitation"
+ligne_tableau_financement = "creances_exploitation"
 racines = [
   { racine = "486", commentaire = "Charges constatées d'avance (rattachées à l'exploitation par simplification)" },
 ]
@@ -649,6 +654,7 @@ racines = [
 [bilan.postes.creances_hors_exploitation]
 libelle = "Créances hors exploitation"
 masse = "actif_circulant_hors_exploitation"
+ligne_tableau_financement = "autres_debiteurs"
 racines = [
   { racine = "441",   commentaire = "État, subventions à recevoir" },
   { racine = "44562", commentaire = "TVA déductible sur immobilisations" },
@@ -664,6 +670,7 @@ racines = [
 [bilan.postes.valeurs_mobilieres_placement]
 libelle = "Valeurs mobilières de placement"
 masse = "tresorerie_active"
+ligne_tableau_financement = "disponibilites"
 racines = [
   { racine = "50", commentaire = "Valeurs mobilières de placement (509 : passif hors exploitation)" },
 ]
@@ -671,6 +678,7 @@ racines = [
 [bilan.postes.disponibilites]
 libelle = "Disponibilités"
 masse = "tresorerie_active"
+ligne_tableau_financement = "disponibilites"
 racines = [
   { racine = "51", commentaire = "Banques et établissements financiers (512 créditeur → concours bancaires ; 519 : trésorerie passive)", si_solde_inverse = "concours_bancaires" },
   { racine = "53", commentaire = "Caisse" },
@@ -681,6 +689,7 @@ racines = [
 [bilan.postes.dettes_fournisseurs]
 libelle = "Dettes fournisseurs et comptes rattachés"
 masse = "passif_circulant_exploitation"
+ligne_tableau_financement = "dettes_exploitation"
 racines = [
   { racine = "40", commentaire = "401 fournisseurs, 403 effets à payer, 408 factures non parvenues (404, 405 : hors exploitation ; 409 : actif)", si_solde_inverse = "fournisseurs_debiteurs" },
 ]
@@ -688,6 +697,7 @@ racines = [
 [bilan.postes.avances_recues_clients]
 libelle = "Clients créditeurs, avances et acomptes reçus"
 masse = "passif_circulant_exploitation"
+ligne_tableau_financement = "avances_recues"
 racines = [
   { racine = "419", commentaire = "Clients créditeurs (avances reçues, RRR à accorder)", si_solde_inverse = "creances_clients" },
 ]
@@ -695,6 +705,7 @@ racines = [
 [bilan.postes.dettes_sociales]
 libelle = "Dettes sociales"
 masse = "passif_circulant_exploitation"
+ligne_tableau_financement = "dettes_exploitation"
 racines = [
   { racine = "42", commentaire = "Personnel (425 avances : actif)", si_solde_inverse = "autres_creances_exploitation" },
   { racine = "43", commentaire = "Sécurité sociale et autres organismes sociaux", si_solde_inverse = "autres_creances_exploitation" },
@@ -703,6 +714,7 @@ racines = [
 [bilan.postes.dettes_fiscales_exploitation]
 libelle = "Dettes fiscales d'exploitation"
 masse = "passif_circulant_exploitation"
+ligne_tableau_financement = "dettes_exploitation"
 racines = [
   { racine = "442",  commentaire = "Impôts et taxes recouvrables sur des tiers" },
   { racine = "4455", commentaire = "TVA à décaisser", si_solde_inverse = "autres_creances_exploitation" },
@@ -714,6 +726,7 @@ racines = [
 [bilan.postes.produits_constates_avance]
 libelle = "Produits constatés d'avance"
 masse = "passif_circulant_exploitation"
+ligne_tableau_financement = "dettes_exploitation"
 racines = [
   { racine = "487", commentaire = "Produits constatés d'avance (rattachés à l'exploitation par simplification)" },
 ]
@@ -722,6 +735,7 @@ racines = [
 [bilan.postes.dettes_hors_exploitation]
 libelle = "Dettes hors exploitation"
 masse = "passif_circulant_hors_exploitation"
+ligne_tableau_financement = "autres_crediteurs"
 racines = [
   { racine = "1688", commentaire = "Intérêts courus sur emprunts" },
   { racine = "269",  commentaire = "Versements restant à effectuer sur titres de participation non libérés" },
@@ -740,6 +754,7 @@ racines = [
 [bilan.postes.concours_bancaires]
 libelle = "Concours bancaires courants et soldes créditeurs de banque"
 masse = "tresorerie_passive"
+ligne_tableau_financement = "concours_bancaires"
 racines = [
   { racine = "519", commentaire = "Concours bancaires courants" },
 ]
@@ -797,6 +812,15 @@ caf = "soustractive"                                          # méthode de CAF 
 #                           subventions reçues = variation des subventions nettes (13) + 777 de N ;
 #   produits_cession        contrôle : prix de cession incorporelles + corporelles ≤ solde du 775.
 # Les dettes financières stables sont les postes [bilan] postes_dettes_financieres.
+#
+# Partie 2 (lot F2) : chaque poste des masses circulantes et de trésorerie porte, dans
+# [bilan.postes.<code>], la clé ligne_tableau_financement, ligne du modèle du PCG :
+#   exploitation       stocks, avances_versees, creances_exploitation (actif circulant d'exploitation) ;
+#                      avances_recues, dettes_exploitation (passif circulant d'exploitation) ;
+#   hors exploitation  autres_debiteurs (actif), autres_crediteurs (passif) ;
+#   trésorerie         disponibilites (trésorerie active), concours_bancaires (trésorerie passive).
+# Variation de chaque ligne = somme des variations de ses postes (valeurs brutes) ; à l'actif,
+# une hausse est un besoin ; au passif, une hausse est un dégagement. Solde = dégagements − besoins.
 
 [tableau_financement]
 postes_immobilisations = { incorporelles = "immobilisations_incorporelles", corporelles = "immobilisations_corporelles", financieres = "immobilisations_financieres" }
@@ -807,3 +831,7 @@ resultat_en_instance = ["12"]
 subventions_investissement = ["13"]           # 139 (débiteur) en déduction : montant net
 quote_part_subventions = ["777"]
 produits_cession = ["775"]
+# Effets escomptés non échus (fichier d'informations, lot F2) : ajoutés au bilan fonctionnel
+# (créances clients et trésorerie passive), comme information complémentaire.
+poste_effets_escomptes_actif = "creances_clients"
+poste_effets_escomptes_passif = "concours_bancaires"

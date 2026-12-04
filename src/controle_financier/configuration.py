@@ -67,12 +67,32 @@ class Rubrique:
     racines: tuple[str, ...]
 
 
+# Lignes de la partie 2 du tableau de financement (modèle du PCG) : code → (groupe, masse permise, libellé).
+LIGNES_PARTIE_2 = {
+    "stocks": ("exploitation", "actif_circulant_exploitation", "Stocks et en-cours"),
+    "avances_versees": ("exploitation", "actif_circulant_exploitation", "Avances et acomptes versés sur commandes"),
+    "creances_exploitation": ("exploitation", "actif_circulant_exploitation",
+                              "Créances clients, comptes rattachés et autres créances d'exploitation"),
+    "avances_recues": ("exploitation", "passif_circulant_exploitation",
+                       "Avances et acomptes reçus sur commandes en cours"),
+    "dettes_exploitation": ("exploitation", "passif_circulant_exploitation",
+                            "Dettes fournisseurs, comptes rattachés et autres dettes d'exploitation"),
+    "autres_debiteurs": ("hors_exploitation", "actif_circulant_hors_exploitation", "Variation des autres débiteurs"),
+    "autres_crediteurs": ("hors_exploitation", "passif_circulant_hors_exploitation", "Variation des autres créditeurs"),
+    "disponibilites": ("tresorerie", "tresorerie_active", "Variation des disponibilités"),
+    "concours_bancaires": ("tresorerie", "tresorerie_passive",
+                           "Variation des concours bancaires courants et soldes créditeurs de banques"),
+}
+MASSES_PARTIE_2 = tuple(dict.fromkeys(masse for _, masse, _ in LIGNES_PARTIE_2.values()))
+
+
 @dataclass(frozen=True)
 class PosteBilan:
     code: str
     libelle: str
     masse: str                      # une clé de MASSES_BILAN
     racines: tuple[str, ...]
+    ligne_tableau_financement: str | None = None    # ligne de LIGNES_PARTIE_2 (postes du circulant)
 
     @property
     def cote(self) -> str:
@@ -118,6 +138,8 @@ LISTES_FINANCEMENT = {
 class ParametresFinancement:
     postes_immobilisations: dict[str, str]   # nature → poste du bilan (emplois stables)
     racines: dict[str, tuple[str, ...]]      # clé de LISTES_FINANCEMENT → racines
+    poste_effets_escomptes_actif: str        # poste des créances clients (actif circulant d'exploitation)
+    poste_effets_escomptes_passif: str       # poste des concours bancaires (trésorerie passive)
 
 
 @dataclass(frozen=True)
@@ -453,7 +475,17 @@ def _lire_bilan(brut, classes_gestion: tuple[str, ...], codes_sig: set[str], ind
                 inverses.append((racine, code, str(inverse)))
             index[racine] = RattachementBilan(code, None if inverse is None else str(inverse))
             racines.append(racine)
-        postes[code] = PosteBilan(code, p.get("libelle", code), masse, tuple(racines))
+        ligne = p.get("ligne_tableau_financement")
+        if ligne is not None:
+            if ligne not in LIGNES_PARTIE_2:
+                erreurs.append(_invalide(
+                    f"Le poste de bilan « {code} » a ligne_tableau_financement = « {ligne} », inconnue "
+                    f"(attendu : {', '.join(LIGNES_PARTIE_2)})."))
+            elif LIGNES_PARTIE_2[ligne][1] != masse:
+                erreurs.append(_invalide(
+                    f"Le poste de bilan « {code} » (masse « {masse} ») a ligne_tableau_financement = « {ligne} », "
+                    f"qui est une ligne de la masse « {LIGNES_PARTIE_2[ligne][1]} »."))
+        postes[code] = PosteBilan(code, p.get("libelle", code), masse, tuple(racines), ligne)
 
     # si_solde_inverse : un poste existant, de l'AUTRE côté (actif ↔ passif).
     for racine, code, inverse in inverses:
@@ -508,7 +540,9 @@ def _lire_tableau_financement(brut, bilan: dict, erreurs: list[Anomalie]) -> Par
     nombre = len(erreurs)
     if not bilan:
         erreurs.append(_invalide("[tableau_financement] exige la section [bilan]."))
-    for cle in sorted(set(brut) - set(LISTES_FINANCEMENT) - {"postes_immobilisations"}):
+    cles_postes = {"poste_effets_escomptes_actif": "actif_circulant_exploitation",
+                   "poste_effets_escomptes_passif": "tresorerie_passive"}
+    for cle in sorted(set(brut) - set(LISTES_FINANCEMENT) - {"postes_immobilisations"} - set(cles_postes)):
         erreurs.append(_invalide(f"[tableau_financement] : clé « {cle} » inconnue."))
     postes = brut.get("postes_immobilisations")
     postes_bilan = bilan.get("postes_bilan", {})
@@ -521,6 +555,17 @@ def _lire_tableau_financement(brut, bilan: dict, erreurs: list[Anomalie]) -> Par
             erreurs.append(_invalide(f"[tableau_financement] {nature} = « {code} » n'est pas un poste de bilan du fichier."))
         elif postes_bilan[code].masse != "emplois_stables":
             erreurs.append(_invalide(f"[tableau_financement] {nature} : le poste « {code} » n'est pas en emplois stables."))
+    for cle, masse in cles_postes.items():
+        code = brut.get(cle)
+        if code not in postes_bilan:
+            erreurs.append(_invalide(f"[tableau_financement] {cle} = « {code} » n'est pas un poste de bilan du fichier."))
+        elif postes_bilan[code].masse != masse:
+            erreurs.append(_invalide(f"[tableau_financement] {cle} : le poste « {code} » n'est pas en « {masse} »."))
+    for code, poste in postes_bilan.items():
+        if poste.masse in MASSES_PARTIE_2 and poste.ligne_tableau_financement is None:
+            erreurs.append(_invalide(
+                f"Le poste de bilan « {code} » (masse « {poste.masse} ») n'a pas de ligne_tableau_financement : "
+                "elle est obligatoire avec la section [tableau_financement] (partie 2)."))
     racines: dict[str, tuple[str, ...]] = {}
     for cle, classe in LISTES_FINANCEMENT.items():
         liste = brut.get(cle)
@@ -539,7 +584,8 @@ def _lire_tableau_financement(brut, bilan: dict, erreurs: list[Anomalie]) -> Par
         racines[cle] = tuple(liste)
     if len(erreurs) > nombre:
         return None
-    return ParametresFinancement(dict(postes), racines)
+    return ParametresFinancement(dict(postes), racines, brut["poste_effets_escomptes_actif"],
+                                 brut["poste_effets_escomptes_passif"])
 
 
 def _lire_ratios(brut, bilan: dict, classes_gestion: tuple[str, ...], rubriques: set[str], codes_sig: set[str],

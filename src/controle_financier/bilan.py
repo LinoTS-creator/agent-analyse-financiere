@@ -184,16 +184,39 @@ def assembler_bilan(
     )
 
 
+NUMERO_EFFETS_ESCOMPTES = "EENE"
+LIBELLE_EFFETS_ESCOMPTES = "Effets escomptés non échus (information complémentaire)"
+
+
+def comptes_effets_escomptes(configuration: Configuration, montant: Decimal) -> tuple[CompteClasse, ...]:
+    """Retraitement des effets escomptés non échus (lot F2), donnés par le fichier d'informations :
+    le montant s'ajoute aux créances clients (actif d'exploitation) ET aux concours bancaires
+    (trésorerie passive). Le BFRE et la trésorerie passive augmentent d'autant ; le FR ne change pas.
+    Deux lignes marquées « information complémentaire » (numéro EENE, sans ligne de fichier) ;
+    rien si le montant est nul ou si la section [tableau_financement] est absente."""
+    p = configuration.tableau_financement
+    if p is None or montant == ZERO:
+        return ()
+    return (
+        CompteClasse(NUMERO_EFFETS_ESCOMPTES, LIBELLE_EFFETS_ESCOMPTES, None, montant,
+                     p.poste_effets_escomptes_actif, montant, False),
+        CompteClasse(NUMERO_EFFETS_ESCOMPTES, LIBELLE_EFFETS_ESCOMPTES, None, -montant,
+                     p.poste_effets_escomptes_passif, montant, False),
+    )
+
+
 def calculer_bilan_fonctionnel(
     balance: Balance,
     configuration: Configuration,
     resultat_sig: ResultatSIG,
     anomalies_precedentes: tuple[Anomalie, ...] = (),
+    complements: tuple[CompteClasse, ...] = (),
 ) -> BilanFonctionnel:
     """Classe les comptes (lot A) puis calcule le bilan. Voir la docstring du module.
 
     Les anomalies renvoyées sont celles du classement (et BILAN_NON_CONFIGURE),
-    pas celles de `anomalies_precedentes`.
+    pas celles de `anomalies_precedentes`. « complements » : comptes ajoutés hors balance
+    (effets escomptés non échus, comptes_effets_escomptes), placés après ceux de la balance.
     """
     if not configuration.bilan_configure:
         return _non_calcule("bilan_non_configure", [creer_anomalie(
@@ -210,5 +233,5 @@ def calculer_bilan_fonctionnel(
     if not resultat_sig.calcule:
         return _non_calcule("resultat_non_calcule", classement.anomalies)
     resultat = resultat_sig.sig[configuration.bilan_resultat].montant
-    bilan = assembler_bilan(classement.comptes, configuration, resultat)
+    bilan = assembler_bilan(classement.comptes + tuple(complements), configuration, resultat)
     return replace(bilan, anomalies=classement.anomalies)
