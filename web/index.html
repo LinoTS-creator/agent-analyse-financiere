@@ -18,13 +18,16 @@
   <div class="entete-contenu">
     <p class="signature">Lino Trilles</p>
     <h1>Analyse financière d'une balance comptable</h1>
-    <p class="accroche">Déposez une balance comptable : l'outil calcule les soldes intermédiaires de gestion, la capacité d'autofinancement, le bilan fonctionnel et les ratios, puis signale les points d'attention, chaque montant étant justifié compte par compte.</p>
+    <p class="accroche">Déposez une balance comptable : l'outil calcule les soldes intermédiaires de gestion, la capacité d'autofinancement, le bilan fonctionnel et les ratios, puis signale les points d'attention, chaque montant étant justifié compte par compte. Avec la balance de l'exercice précédent, il compare les deux exercices et établit le tableau de financement.</p>
     <ul class="reperes" aria-label="Repères">
       <li>Validé sur le sujet DCG 2023</li>
-      <li>1 300 tests</li>
+      <li>1 319 tests</li>
       <li>100 % local, aucune donnée envoyée</li>
     </ul>
-    <button id="essayer" class="principal" type="button">Essayer avec la balance d'exemple</button>
+    <div class="actions-entete">
+      <button id="essayer" class="principal" type="button">Essayer avec la balance d'exemple</button>
+      <button id="essayer-dcg" class="secondaire" type="button">Analyser le cas DCG 2023</button>
+    </div>
   </div>
 </header>
 
@@ -32,7 +35,7 @@
   <ul class="mentions" aria-label="À savoir avant d'utiliser la page">
     <li id="mention-donnees"><strong>Vos données restent dans votre navigateur :</strong> rien n'est envoyé. Le calcul tourne sur votre appareil, avec le même code Python que les tests du projet.</li>
     <li id="mention-configuration"><strong>Configuration 1.2, validée sur le sujet DCG 2023 UE6 :</strong> SIG, CAF, FR et ratios identiques ; BFR et trésorerie rapprochés avec trois conventions du sujet (plan comptable général historique).</li>
-    <li id="mention-perimetre"><strong>Seuils indicatifs, un seul exercice,</strong> sans référence sectorielle : le diagnostic signale des points d'attention, il ne juge pas l'entreprise.</li>
+    <li id="mention-perimetre"><strong>Seuils indicatifs, sur un exercice ou deux,</strong> sans référence sectorielle : le diagnostic signale des points d'attention, il ne juge pas l'entreprise.</li>
   </ul>
 </div>
 
@@ -47,11 +50,22 @@
   <section id="panneau-analyse" role="tabpanel" aria-labelledby="onglet-analyse">
   <section class="commandes" aria-label="Choisir une balance">
     <div class="choix-fichier">
-      <label for="fichier">Balance au format CSV (séparateur point-virgule, colonnes numero_compte, libelle, debit, credit)</label>
+      <label for="fichier">Balance de l'exercice N, au format CSV (séparateur point-virgule, colonnes numero_compte, libelle, debit, credit)</label>
       <input id="fichier" type="file" accept=".csv,text/csv" disabled>
     </div>
-    <button id="exemple" type="button" disabled>Analyser la balance d'exemple</button>
-    <button id="telecharger" type="button" disabled>Télécharger le JSON</button>
+    <div class="choix-fichier">
+      <label for="fichier-precedent">Balance de l'exercice précédent N−1 (facultative) : comparaison et tableau de financement</label>
+      <input id="fichier-precedent" type="file" accept=".csv,text/csv" disabled>
+    </div>
+    <div class="choix-fichier">
+      <label for="fichier-informations">Informations complémentaires, fichier TOML (facultatif) : cessions, acquisitions, nouveaux emprunts</label>
+      <input id="fichier-informations" type="file" accept=".toml,text/plain" disabled>
+    </div>
+    <div class="boutons">
+      <button id="exemple" type="button" disabled>Analyser la balance d'exemple</button>
+      <button id="dcg" type="button" disabled>Analyser le cas DCG 2023</button>
+      <button id="telecharger" type="button" disabled>Télécharger le JSON</button>
+    </div>
   </section>
 
   <p id="message" class="message" role="status" aria-live="polite"></p>
@@ -105,7 +119,7 @@
 <footer class="pied">
   <p class="pied-signature">Projet personnel · Lino Trilles · 2026</p>
   <p><a href="https://github.com/LinoTS-creator/agent-analyse-financiere">Code source sur GitHub</a></p>
-  <p class="pied-note">Page statique, sans serveur, sans traceur et sans appel d'API. La balance d'exemple est fictive.</p>
+  <p class="pied-note">Page statique, sans serveur, sans traceur et sans appel d'API. La balance d'exemple est fictive ; le cas DCG 2023 reprend les données d'un sujet d'examen officiel (UE6, cas MARINE SERVICES).</p>
 </footer>
 </body>
 </html>

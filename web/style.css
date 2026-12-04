@@ -108,6 +108,16 @@ button.principal {
   padding: 0.7rem 1.4rem;
 }
 button.principal:hover { background: #D8BC86; }
+.actions-entete { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+button.secondaire {                          /* sur le fond marine de l'en-tête : blanc sur #16233B */
+  background: transparent;
+  border: 2px solid var(--dore);
+  color: #FFFFFF;
+  font-weight: 700;
+  font-size: 1.05rem;
+  padding: 0.6rem 1.3rem;
+}
+button.secondaire:hover:not(:disabled) { background: rgba(201, 168, 106, 0.18); }
 .entete :focus-visible { outline-color: #FFFFFF; }
 
 /* ------------------------------------------- bandeau compact des trois mentions */
@@ -156,6 +166,7 @@ button.onglet[aria-selected="true"] { border-bottom-color: var(--dore); color: v
   margin: 1rem 0;
 }
 .choix-fichier { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 20rem; }
+.boutons { display: flex; flex-wrap: wrap; gap: 0.75rem; flex-basis: 100%; }
 
 button, input[type="file"] { font: inherit; }
 button {
@@ -179,6 +190,9 @@ select { font: inherit; padding: 0.4rem; min-height: 2.75rem; max-width: 100%; }
 .avertissement { font-style: italic; color: var(--discret); }
 .discret { color: var(--discret); font-size: 0.85rem; overflow-wrap: anywhere; }
 .explication { color: var(--discret); }
+.sous-titre { font-family: var(--serif); color: var(--marine); font-weight: 700; font-size: 1.05rem; margin: 1.25rem 0 0.4rem; }
+.fort { font-weight: 700; color: var(--marine); }
+.note { font-size: 0.88rem; color: var(--texte); border-left: 3px solid var(--dore); padding: 0.1rem 0 0.1rem 0.6rem; margin: 0.4rem 0; }
 
 .bandeau { font-weight: 600; padding: 0.5rem 0.75rem; border-left: 4px solid currentColor; background: var(--surface); }
 .statut-ok { color: var(--ok); }
@@ -312,6 +326,7 @@ table { border-collapse: collapse; width: 100%; font-size: 0.92rem; background: 
 th, td { border-bottom: 1px solid var(--bordure); padding: 0.3rem 0.5rem; text-align: left; vertical-align: top; }
 th { background: #EFEBE2; color: var(--marine); }
 .nombre { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tr.ligne-forte td { font-weight: 700; color: var(--marine); background: #F4F0E6; }
 
 /* ------------------------------------------------- onglet boucle de correction */
 
@@ -360,7 +375,8 @@ th { background: #EFEBE2; color: var(--marine); }
   .entete-contenu { padding-top: 1.5rem; padding-bottom: 1.5rem; }
   .entete h1 { font-size: 1.6rem; }
   .accroche { font-size: 1rem; }
-  button.principal { width: 100%; }
+  button.principal, button.secondaire { width: 100%; }
+  .boutons { flex-direction: column; }
   .commandes { flex-direction: column; align-items: stretch; }
   .choix-fichier { flex: none; }
   .tuiles { grid-template-columns: repeat(2, 1fr); gap: 0.5rem; }

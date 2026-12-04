@@ -32,12 +32,18 @@ export async function demarrer(options = {}) {
   return {
     version: pyodide.runPython("import sys; sys.version.split()[0]"),
     // octets : Uint8Array du fichier ; date : texte ISO, ou null pour « maintenant, en UTC ».
-    analyser(nom, octets, date) {
-      return JSON.parse(pointEntree.analyser_pour_la_page(nom, octets, date ?? null));
+    // extras (facultatif) : { nomPrecedente, precedente, nomInformations, informations, cas }
+    // (balance N−1 et fichier d'informations en Uint8Array ; cas : "dcg2023" pour le rapprochement).
+    analyser(nom, octets, date, extras = {}) {
+      return JSON.parse(pointEntree.analyser_pour_la_page(nom, octets, date ?? null,
+        extras.nomPrecedente ?? null, extras.precedente ?? null,
+        extras.nomInformations ?? null, extras.informations ?? null, extras.cas ?? null));
     },
     // Texte JSON de l'analyse seul (pour comparer avec la commande, octet pour octet).
-    analyserTexte(nom, octets, date) {
-      return pointEntree.analyser_texte(nom, octets, date ?? null);
+    analyserTexte(nom, octets, date, extras = {}) {
+      return pointEntree.analyser_texte(nom, octets, date ?? null,
+        extras.nomPrecedente ?? null, extras.precedente ?? null,
+        extras.nomInformations ?? null, extras.informations ?? null);
     },
     // Étapes d'une démo mises en forme par Python (la page affiche la version pré-rendue
     // à la construction ; le test « web » vérifie qu'elle est identique à celle-ci).

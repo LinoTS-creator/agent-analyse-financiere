@@ -46,16 +46,38 @@ def en_octets(contenu) -> bytes:
     return bytes(contenu)
 
 
-def analyser_texte(nom: str, contenu: bytes, date_execution: str | None = None) -> str:
+def absent_si_null(valeur):
+    """Dans Pyodide, le null de JavaScript arrive en objet JsNull (et non en None) : None pour les deux."""
+    return None if valeur is None or type(valeur).__name__ == "JsNull" else valeur
+
+
+def _ecrire(dossier: Path, sous_dossier: str, nom, contenu) -> Path | None:
+    """Écrit un fichier reçu dans son propre sous-dossier (deux fichiers de même nom ne s'écrasent pas)."""
+    if contenu is None:
+        return None
+    (dossier / sous_dossier).mkdir()
+    chemin = dossier / sous_dossier / nom_de_fichier(nom)
+    chemin.write_bytes(en_octets(contenu))
+    return chemin
+
+
+def analyser_texte(nom: str, contenu: bytes, date_execution: str | None = None,
+                   nom_precedente: str | None = None, contenu_precedente=None,
+                   nom_informations: str | None = None, contenu_informations=None) -> str:
     """Analyse le CSV `contenu` (octets) et renvoie le texte JSON, identique à celui de la commande
-    `python -m controle_financier <nom> --date <date_execution>` (sans date : maintenant, en UTC)."""
-    date_execution = date_execution or date_maintenant()
+    `python -m controle_financier <nom> --date <date_execution> [--precedente <nom_precedente>]
+    [--informations <nom_informations>]` (sans date : maintenant, en UTC)."""
+    date_execution = absent_si_null(date_execution) or date_maintenant()
+    nom_precedente, contenu_precedente = absent_si_null(nom_precedente), absent_si_null(contenu_precedente)
+    nom_informations, contenu_informations = absent_si_null(nom_informations), absent_si_null(contenu_informations)
     dossier = Path(tempfile.mkdtemp(prefix="analyse_"))
     try:
-        chemin = dossier / nom_de_fichier(nom)
-        chemin.write_bytes(en_octets(contenu))
+        chemin = _ecrire(dossier, "n", nom, contenu)
+        precedente = _ecrire(dossier, "n_1", nom_precedente or "balance_n_1.csv", contenu_precedente)
+        informations = _ecrire(dossier, "informations", nom_informations or "informations.toml", contenu_informations)
         try:
-            resultat = analyser(chemin, CONFIG_PAR_DEFAUT, date_execution, DIAGNOSTIC_PAR_DEFAUT)
+            resultat = analyser(chemin, CONFIG_PAR_DEFAUT, date_execution, DIAGNOSTIC_PAR_DEFAUT,
+                                precedente, informations)
         except Exception as erreur:   # comme la commande : jamais de traceback, une anomalie ERREUR_INTERNE
             resultat = resultat_erreur_interne(chemin, CONFIG_PAR_DEFAUT, date_execution, erreur, DIAGNOSTIC_PAR_DEFAUT)
         return vers_json(resultat)
@@ -68,15 +90,22 @@ def _modules_de_la_page():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
-def analyser_pour_la_page(nom: str, contenu, date_execution: str | None = None) -> str:
-    """Pour la page : {"json": texte JSON de l'analyse (à télécharger), "vue": blocs à afficher}."""
+def analyser_pour_la_page(nom: str, contenu, date_execution: str | None = None,
+                          nom_precedente: str | None = None, contenu_precedente=None,
+                          nom_informations: str | None = None, contenu_informations=None,
+                          cas: str | None = None) -> str:
+    """Pour la page : {"json": texte JSON de l'analyse (à télécharger), "vue": blocs à afficher}.
+
+    Balance N−1 et fichier d'informations facultatifs. cas = "dcg2023" : la vue ajoute le
+    rapprochement avec le corrigé officiel (web/reference_dcg2023.py)."""
     import json
 
     _modules_de_la_page()
     from vue_page import vue
 
-    texte = analyser_texte(nom, contenu, date_execution)
-    return json.dumps({"json": texte, "vue": vue(json.loads(texte))}, ensure_ascii=False)
+    texte = analyser_texte(nom, contenu, date_execution, nom_precedente, contenu_precedente,
+                           nom_informations, contenu_informations)
+    return json.dumps({"json": texte, "vue": vue(json.loads(texte), absent_si_null(cas))}, ensure_ascii=False)
 
 
 def vue_demo_texte(texte_deroule: str) -> str:

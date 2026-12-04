@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -303,7 +304,7 @@ def _feuilles(valeur):
     """Toutes les valeurs « feuilles » d'une vue (pour vérifier qu'il n'y a que du texte)."""
     if isinstance(valeur, dict):
         for cle, v in valeur.items():
-            if cle != "numeriques":             # numéros de colonnes alignées à droite, pas des valeurs
+            if cle not in ("numeriques", "fortes"):   # numéros de colonnes ou de lignes (lot F3), pas des valeurs
                 yield from _feuilles(v)
     elif isinstance(valeur, list):
         for v in valeur:
@@ -633,7 +634,7 @@ def test_csp_respectee_par_la_page_aucun_script_ou_style_en_ligne():
     ("mention-donnees", "Vos données restent dans votre navigateur"),
     ("mention-configuration", "Configuration 1.2, validée sur le sujet DCG 2023 UE6 : SIG, CAF, FR et ratios identiques ; "   # 1.0 → 1.2 aux lots F1 et F2
                               "BFR et trésorerie rapprochés avec trois conventions du sujet"),
-    ("mention-perimetre", "Seuils indicatifs, un seul exercice"),
+    ("mention-perimetre", "Seuils indicatifs, sur un exercice ou deux"),   # lot F3 : balance N−1 facultative
 ])
 def test_les_trois_mentions_en_haut_de_la_page(ident, extrait):
     a = _html()
@@ -659,7 +660,8 @@ def test_en_tete_presente_l_outil_et_le_bouton_principal():
         assert f"<li>{repere}</li>" in page
     assert textes == "Essayer avec la balance d'exemple"
     assert page.index('id="essayer"') < page.index('class="bandeau-mentions"') < page.index("<main")
-    assert 'addEventListener("click", surEssayer)' in PAGE["app.js"]
+    # Lot F3 : le même gestionnaire sert aux deux boutons du haut (exemple et cas DCG 2023).
+    assert 'element("essayer").addEventListener("click", () => surEssayer("exemple"));' in PAGE["app.js"]
 
 
 def test_nombre_de_tests_affiche_egal_au_nombre_reel():
@@ -1108,3 +1110,246 @@ def test_pyodide_importe_dynamiquement_pour_ne_pas_bloquer_la_page():
     moteur = PAGE["moteur.mjs"]
     assert not re.search(r"^\s*import\s.*from\s", moteur, re.M)
     assert 'await import(options.module ?? "./pyodide/pyodide.mjs")' in moteur
+
+
+# ==========================================================================
+# Lot F3 : balance N−1, informations complémentaires et cas DCG 2023
+# ==========================================================================
+
+reference = _charger("reference_dcg2023")
+DONNEES = RACINE / "tests" / "donnees"
+
+
+def _octets_dcg(dossier=DONNEES):
+    f = reference.FICHIERS
+    return [(f[cle], (dossier / f[cle]).read_bytes()) for cle in ("balance", "precedente", "informations")]
+
+
+def _texte_dcg(dossier=DONNEES):
+    (n, bn), (p, bp), (i, bi) = _octets_dcg(dossier)
+    return point_entree.analyser_texte(n, bn, reference.DATE, p, bp, i, bi)
+
+
+@pytest.fixture(scope="module")
+def vue_dcg():
+    (n, bn), (p, bp), (i, bi) = _octets_dcg()
+    return json.loads(point_entree.analyser_pour_la_page(n, bn, reference.DATE, p, bp, i, bi, "dcg2023"))["vue"]
+
+
+def _annexe(vue, ident):
+    return next(a for a in vue["annexes"] if a["id"] == ident)
+
+
+def _tableaux(annexe):
+    return [b for b in annexe["blocs"] if b["type"] == "tableau"]
+
+
+def test_site_contient_les_fichiers_du_cas_dcg(site):
+    for nom in reference.FICHIERS.values():
+        assert (site / reference.DOSSIER / nom).read_bytes() == (DONNEES / nom).read_bytes()
+
+
+def test_bouton_dcg_meme_json_que_la_commande(site, tmp_path):
+    # Le bouton lit les trois fichiers de site/dcg2023/ et analyse avec la date de reference_dcg2023.py ;
+    # la commande, avec les mêmes fichiers et la même date, doit donner le même JSON, octet pour octet.
+    d = site / reference.DOSSIER
+    sortie = tmp_path / "commande.json"
+    r = subprocess.run(
+        [sys.executable, "-m", "controle_financier", str(d / reference.FICHIERS["balance"]),
+         "--precedente", str(d / reference.FICHIERS["precedente"]),
+         "--informations", str(d / reference.FICHIERS["informations"]),
+         "--date", reference.DATE, "-o", str(sortie)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    texte = _texte_dcg(d)
+    assert texte.encode("utf-8") == sortie.read_bytes()
+    j = json.loads(texte)
+    assert j["comparaison"]["calculee"] is True and j["tableau_financement"]["statut"] == "conforme"
+
+
+def test_le_bouton_dcg_de_la_page_utilise_ces_fichiers_et_cette_date():
+    js = PAGE["app.js"]
+    assert f'const DATE_DCG = "{reference.DATE}";' in js
+    for cle, nom in reference.FICHIERS.items():
+        assert f'{cle}: "{nom}",' in js
+    assert f'lireDuSite("{reference.DOSSIER}/" + nom)' in js
+    assert 'cas: "dcg2023"' in js and reference.CAS == "dcg2023"
+
+
+def test_paquet_autonome_cas_dcg(site, tmp_path):
+    # Dans un interpréteur isolé, comme Pyodide : le rapprochement (reference_dcg2023.py) est dans le paquet.
+    with zipfile.ZipFile(site / "paquet.zip") as z:
+        z.extractall(tmp_path / "pyodide_home")
+    script = (
+        "import sys, json; sys.path.insert(0, sys.argv[1]); import point_entree;"
+        "a = [open(x, 'rb').read() for x in sys.argv[3:6]];"
+        "r = json.loads(point_entree.analyser_pour_la_page('dcg2023_marine_services.csv', a[0], sys.argv[2],"
+        " 'dcg2023_marine_services_2021.csv', a[1], 'dcg2023_marine_services_informations.toml', a[2], 'dcg2023'));"
+        "print(json.dumps([x['id'] for x in r['vue']['annexes']]))"
+    )
+    fichiers = [str(site / reference.DOSSIER / nom) for nom in reference.FICHIERS.values()]
+    r = subprocess.run([sys.executable, "-I", "-S", "-c", script, str(tmp_path / "pyodide_home"), reference.DATE,
+                        *fichiers], capture_output=True, timeout=60, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == ["comparaison", "financement", "rapprochement"]
+
+
+def test_une_seule_balance_aucune_annexe():
+    v = _vue(EXEMPLE_SORTIE.read_text(encoding="utf-8"))
+    assert v["annexes"] == []
+
+
+def test_comparaison_du_cas_dcg(vue_dcg):
+    principal = _tableaux(_annexe(vue_dcg, "comparaison"))[0]
+    assert principal["entetes"] == ["Indicateur", "N", "N−1", "Variation", "Variation %", "Sens"]
+    lignes = {l[0]: l for l in principal["lignes"]}
+    # CA : 2 318 200 − 2 060 000 = 258 200 ; 258 200 ÷ 2 060 000 = 12,534 %
+    assert lignes["Chiffre d'affaires (ventes de marchandises + production vendue)"][1:] == [
+        "2 318 200,00 €", "2 060 000,00 €", "+258 200,00 €", "+12,53 %", "Hausse"]
+    # Résultat financier : −168 000 contre −97 500 ; variation −70 500 ; % +72,31 avec le signe de N−1 ; baisse
+    rf = next(l for l in principal["lignes"] if l[0].startswith("Résultat financier"))
+    assert rf[1:] == ["-168 000,00 €", "-97 500,00 €", "-70 500,00 €", "+72,31 %", "Baisse"]
+    # Taux de marge commerciale : 54,66 % contre 58,96 % ; variation −4,30 points
+    tmc = next(l for l in principal["lignes"] if l[0].startswith("Taux de marge commerciale"))
+    assert tmc[1:4] == ["54,66 %", "58,96 %", "-4,30 points"]
+
+
+def test_tableau_de_financement_du_cas_dcg(vue_dcg):
+    a = _annexe(vue_dcg, "financement")
+    statut = a["blocs"][0]
+    assert statut["classe"] == "bandeau statut-ok"
+    assert statut["texte"].startswith("Statut : conforme. Le tableau boucle") and "349 000,00 €" in statut["texte"]
+    emplois, ressources, partie_2 = _tableaux(a)[:3]
+    assert emplois["lignes"][-1] == ["Total des emplois", "370 500,00 €", ""]
+    assert ressources["lignes"][-1] == ["Total des ressources", "719 500,00 €", ""]
+    assert ["Remboursements de dettes financières", "90 000,00 €", "Balances et informations"] in emplois["lignes"]
+    assert partie_2["entetes"] == ["Variation", "Besoins (1)", "Dégagements (2)", "Solde (2 − 1)"]
+    assert partie_2["lignes"][-1] == ["Variation du fonds de roulement net global (A + B + C)", "", "",
+                                      "-349 000,00 €"]
+    # Avec la configuration de l'outil : A = −291 400 + 30 000 − 45 000 = −306 400 (écarts de conversion)
+    assert ["A. Variation nette « exploitation »", "336 400,00 €", "30 000,00 €", "-306 400,00 €"] not in partie_2["lignes"]
+    a_ligne = next(l for l in partie_2["lignes"] if l[0].startswith("A. "))
+    assert a_ligne[3] == "-306 400,00 €"
+
+
+def test_tableau_non_conforme_affiche_le_message(tmp_path):
+    # Cas de l'acquisition oubliée (tests/test_financement.py) : écart 7 000.
+    from test_financement import COURANTE, INFORMATIONS, PRECEDENTE
+    from test_sortie import ecrire_csv
+    n, n_1 = ecrire_csv(tmp_path, COURANTE, "n.csv"), ecrire_csv(tmp_path, PRECEDENTE, "n_1.csv")
+    infos = INFORMATIONS.replace('acquisitions = "7000"', 'acquisitions = "0"').replace('valeur_brute_cedee = "2000"\n', "")
+    texte = point_entree.analyser_texte("n.csv", n.read_bytes(), DATE_EXEMPLE, "n_1.csv", n_1.read_bytes(),
+                                        "infos.toml", infos.encode("utf-8"))
+    statut = _annexe(_vue(texte), "financement")["blocs"][0]
+    assert statut == {"type": "paragraphe", "classe": "bandeau statut-bloquant", "texte": (
+        "Statut : non conforme. Le tableau ne boucle pas : une information complémentaire manque ou est fausse "
+        "(cession, acquisition, emprunt). Écart : 7 000,00 €.")}
+
+
+def test_balance_n_1_sans_informations(tmp_path):
+    from test_financement import COURANTE, PRECEDENTE
+    from test_sortie import ecrire_csv
+    n, n_1 = ecrire_csv(tmp_path, COURANTE, "n.csv"), ecrire_csv(tmp_path, PRECEDENTE, "n_1.csv")
+    v = _vue(point_entree.analyser_texte("n.csv", n.read_bytes(), DATE_EXEMPLE, "n_1.csv", n_1.read_bytes()))
+    assert [a["id"] for a in v["annexes"]] == ["comparaison", "financement"]
+    assert "Déposez le fichier d'informations complémentaires" in _annexe(v, "financement")["blocs"][0]["texte"]
+
+
+def test_balance_n_1_bloquante_explique_et_liste_ses_anomalies(tmp_path):
+    from test_financement import COURANTE, PRECEDENTE
+    from test_sortie import ecrire_csv
+    precedente = [(c, l, "11180" if c == "512" else d, k) for c, l, d, k in PRECEDENTE] + [("600", "Inconnu", "320", "0")]
+    n, n_1 = ecrire_csv(tmp_path, COURANTE, "n.csv"), ecrire_csv(tmp_path, precedente, "n_1.csv")
+    a = _annexe(_vue(point_entree.analyser_texte("n.csv", n.read_bytes(), DATE_EXEMPLE, "n_1.csv", n_1.read_bytes())),
+                "comparaison")
+    assert any("la balance N−1 contient une anomalie bloquante" in t for t in _tous_les_textes(a["blocs"]))
+    assert "COMPTE_NON_CLASSE" in list(_tous_les_textes(a["blocs"]))
+
+
+def test_meme_nom_pour_les_deux_balances_sans_ecrasement(tmp_path):
+    # Deux fichiers déposés avec le même nom : chacun dans son sous-dossier, rien n'est écrasé.
+    from test_financement import COURANTE, PRECEDENTE
+    from test_sortie import ecrire_csv
+    n, n_1 = ecrire_csv(tmp_path, COURANTE, "n.csv"), ecrire_csv(tmp_path, PRECEDENTE, "n_1.csv")
+    r = json.loads(point_entree.analyser_texte("b.csv", n.read_bytes(), DATE_EXEMPLE, "b.csv", n_1.read_bytes()))
+    assert r["sig"]["resultat_net"]["montant"] == "7000.00"
+    assert r["exercice_precedent"]["sig"]["resultat_net"]["montant"] == "4000.00"
+
+
+# Rapprochement : écart = outil arrondi à la précision du sujet − corrigé. Avec la configuration de l'outil
+# (VMP en trésorerie, écarts de conversion hors exploitation), seuls six écarts restent, tous expliqués :
+#   BFRE   1 258 000 − 1 243 000 = +15 000   (écarts de conversion : 45 000 − 30 000)
+#   BFRHE     −4 000 −    22 000 = −26 000   (−11 000 VMP + 30 000 − 45 000)
+#   TN      −243 000 − (−254 000) = +11 000  (VMP en trésorerie)
+#   A       −306 400 − (−291 400) = −15 000 ; B −7 600 − (−31 600) = +24 000 ; C −35 000 − (−26 000) = −9 000
+ECARTS_EXPLIQUES = {"BFR d'exploitation": 15000, "BFR hors exploitation": -26000, "Trésorerie nette": 11000,
+                    "A. Variation nette « exploitation »": -15000, "B. Variation nette « hors exploitation »": 24000,
+                    "C. Variation nette « trésorerie »": -9000}
+
+
+def test_rapprochement_ecarts_nuls_ou_expliques():
+    lignes = reference.ecarts(json.loads(_texte_dcg()))
+    assert len(lignes) == 39          # 10 SIG, 10 écarts %, CAF et 3 ratios, 4 du bilan, 7 de la partie 1, 4 de la partie 2
+    non_nuls = {e["libelle"]: e["ecart"] for e in lignes if e["ecart"] != 0}
+    assert non_nuls == {k: Decimal(v) for k, v in ECARTS_EXPLIQUES.items()}
+    assert all(e["explication"] for e in lignes if e["ecart"] != 0)
+    assert all(e["outil"] is not None for e in lignes)
+
+
+def test_rapprochement_affiche_cote_a_cote(vue_dcg):
+    a = _annexe(vue_dcg, "rapprochement")
+    assert a["titre"] == "Rapprochement avec le corrigé officiel"
+    tableaux = _tableaux(a)
+    assert all(t["entetes"] == ["Élément", "Source", "Corrigé", "Outil", "Écart"] for t in tableaux)
+    lignes = {(l[0], l[1]): l for t in tableaux for l in t["lignes"]}
+    assert lignes[("Résultat net", "Document 3")][2:5] == ["12 000 €", "12 000,00 €", "Identique"]
+    assert lignes[("Résultat net", "Document 3, écart %")][2:5] == ["-63,6 %", "-63,64 %", "Identique à 0,1 près"]
+    assert lignes[("Résultat courant avant impôt", "Document 3, écart %")][2] == "-40,0 %"
+    bfre = lignes[("BFR d'exploitation", "Corrigé, question 2")]
+    assert bfre[2:5] == ["1 243 000 €", "1 258 000,00 €", "+15 000 €"]
+    # Chaque écart non nul est expliqué par une note sous son tableau (lisible sur téléphone) : six notes.
+    notes = [b["texte"] for b in a["blocs"] if b.get("classe") == "note"]
+    assert len(notes) == 6
+    assert notes[0] == ("BFR d'exploitation (+15 000 €) : Le sujet classe les écarts de conversion en exploitation "
+                        "(actif 30 000, passif 45 000) ; l'outil les classe hors exploitation : 45 000 − 30 000 = +15 000.")
+    assert lignes[("Distributions mises en paiement", "Corrigé, question 4")][4] == "Identique"
+
+
+def test_regles_d_evolution_evaluees_dans_le_cas_dcg(vue_dcg):
+    cartes = {c["titre"]: c for c in vue_dcg["diagnostic"]["cartes"]}
+    marge = cartes["Baisse du taux de marge commerciale"]["conditions"][0]
+    assert marge == {"indicateur": "Variation N / N−1 : taux de marge commerciale (taux de marque)",
+                     "valeur": "-4,30 points", "seuil": "Seuil : < -2 points"}
+    resultat = cartes["Forte baisse du résultat net"]["conditions"][0]
+    assert resultat == {"indicateur": "Variation N / N−1 en % : résultat net de l'exercice",
+                        "valeur": "-63,64 %", "seuil": "Seuil : < -50 %"}
+
+
+def test_vue_du_cas_dcg_que_du_texte(vue_dcg):
+    assert all(isinstance(v, (str, bool)) or v is None for v in _feuilles(vue_dcg))
+
+
+def test_depots_facultatifs_et_bouton_dcg_dans_la_page():
+    a = _html()
+    labels = {at.get("for") for t, at in a.balises if t == "label"}
+    assert {"fichier", "fichier-precedent", "fichier-informations"} <= labels
+    ids = {at.get("id") for t, at in a.balises}
+    assert {"dcg", "essayer-dcg"} <= ids
+    page = " ".join(PAGE["index.html"].split())
+    assert "Balance de l'exercice précédent N−1 (facultative)" in page
+    assert "Informations complémentaires, fichier TOML (facultatif)" in page
+    assert page.count(">Analyser le cas DCG 2023</button>") == 2
+    js = PAGE["app.js"]
+    assert '["fichier", "fichier-precedent", "fichier-informations"]' in js
+    assert "blocAnnexe" in js
+
+
+def test_null_de_javascript_traite_comme_absent():
+    # Dans Pyodide, le null de JavaScript arrive en objet JsNull, pas en None (vu au test « web »).
+    JsNull = type("JsNull", (), {"__bool__": lambda self: False})
+    nul = JsNull()
+    texte = point_entree.analyser_texte("exemple_balance.csv", EXEMPLE_BALANCE.read_bytes(), DATE_EXEMPLE,
+                                        nul, nul, nul, nul)
+    assert texte.encode("utf-8") == EXEMPLE_SORTIE.read_bytes()
+    r = json.loads(point_entree.analyser_pour_la_page("exemple_balance.csv", EXEMPLE_BALANCE.read_bytes(), DATE_EXEMPLE,
+                                                      nul, nul, nul, nul, nul))
+    assert r["vue"]["annexes"] == []

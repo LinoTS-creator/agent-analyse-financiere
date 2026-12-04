@@ -1,4 +1,5 @@
-// Onglet « Analyse » : dépôt d'un CSV ou balance d'exemple, affichage de la vue préparée
+// Onglet « Analyse » : dépôt d'un CSV (avec, en option, la balance N−1 et le fichier d'informations),
+// balance d'exemple ou cas DCG 2023, affichage de la vue préparée
 // en Python (web/vue_page.py), téléchargement du JSON.
 // Onglet « Boucle de correction » : déroulé pas à pas d'une démo enregistrée, mis en forme
 // en Python (web/vue_demo.py), et vérification de son journal par verifier_journal.
@@ -8,6 +9,12 @@
 import { demarrer } from "./moteur.mjs";
 
 const DATE_EXEMPLE = "2026-01-15T09:00:00+01:00"; // date de docs/exemple_sortie.json
+const DATE_DCG = "2026-12-04T10:00:00+01:00"; // date de web/reference_dcg2023.py
+const FICHIERS_DCG = {
+  balance: "dcg2023_marine_services.csv",
+  precedente: "dcg2023_marine_services_2021.csv",
+  informations: "dcg2023_marine_services_informations.toml",
+};
 const element = (id) => document.getElementById(id);
 
 let moteur = null;
@@ -46,11 +53,12 @@ function tableau(bloc) {
   });
   tete.append(ligneTete);
   const corps = creer("tbody");
-  for (const ligne of bloc.lignes) {
-    const tr = creer("tr");
+  const fortes = bloc.fortes ?? [];
+  bloc.lignes.forEach((ligne, numero) => {
+    const tr = creer("tr", null, fortes.includes(numero) ? "ligne-forte" : null);
     ligne.forEach((valeur, i) => tr.append(creer("td", valeur, bloc.numeriques.includes(i) ? "nombre" : null)));
     corps.append(tr);
-  }
+  });
   table.append(tete, corps);
   conteneur.append(table);
   return conteneur;
@@ -189,6 +197,16 @@ function blocDiagnostic(diagnostic) {
   return section;
 }
 
+// Comparaison N / N−1, tableau de financement, rapprochement avec le corrigé : blocs préparés en Python.
+function blocAnnexe(annexe) {
+  const section = creer("section", null, "carte-bloc");
+  section.setAttribute("aria-labelledby", "titre-" + annexe.id);
+  const titre = creer("h2", annexe.titre);
+  titre.id = "titre-" + annexe.id;
+  section.append(titre, blocs(annexe.blocs, 2));
+  return section;
+}
+
 function afficher(vue) {
   const zone = element("resultat");
   zone.replaceChildren();
@@ -197,6 +215,7 @@ function afficher(vue) {
   if (vue.chiffres_cles.length) zone.append(tuiles(vue.chiffres_cles));
   if (vue.cascade) zone.append(blocCascade(vue.cascade));
   if (vue.diagnostic) zone.append(blocDiagnostic(vue.diagnostic));
+  for (const annexe of vue.annexes) zone.append(blocAnnexe(annexe));
   zone.append(creer("h2", "Détail des calculs", "titre-detail"));
   for (const section of vue.sections) {
     const details = creer("details", null, "section");
@@ -211,37 +230,71 @@ function afficher(vue) {
 
 // --- Actions -------------------------------------------------------------
 
-function analyser(nom, octets, date) {
+function analyser(nom, octets, date, extras = {}) {
   message("Analyse en cours…");
   try {
-    const reponse = moteur.analyser(nom, octets, date);
+    const reponse = moteur.analyser(nom, octets, date, extras);
     dernierJson = reponse.json;
     dernierNom = nom;
     afficher(reponse.vue);
     element("telecharger").disabled = false;
-    message(`Analyse de « ${nom} » terminée.`, "succes");
+    const autres = [extras.nomPrecedente, extras.nomInformations].filter(Boolean);
+    message(`Analyse de « ${nom} »${autres.length ? " (avec « " + autres.join(" » et « ") + " »)" : ""} terminée.`, "succes");
   } catch (erreur) {
     message("Erreur inattendue pendant l'analyse : " + erreur.message, "erreur");
   }
 }
 
-async function surFichier(evenement) {
-  const fichier = evenement.target.files[0];
-  if (!fichier) return;
-  analyser(fichier.name, new Uint8Array(await fichier.arrayBuffer()), null);
+const octetsDe = async (fichier) => new Uint8Array(await fichier.arrayBuffer());
+
+// Les trois dépôts : la balance N est obligatoire ; la balance N−1 et les informations, facultatives.
+// Chaque changement relance l'analyse avec ce qui est choisi.
+async function surFichiers() {
+  const n = element("fichier").files[0];
+  const precedente = element("fichier-precedent").files[0];
+  const informations = element("fichier-informations").files[0];
+  if (!n) {
+    if (precedente || informations) message("Choisissez aussi la balance de l'exercice N.", "attention");
+    return;
+  }
+  const extras = {};
+  if (precedente) Object.assign(extras, { nomPrecedente: precedente.name, precedente: await octetsDe(precedente) });
+  if (informations) Object.assign(extras, { nomInformations: informations.name, informations: await octetsDe(informations) });
+  analyser(n.name, await octetsDe(n), null, extras);
 }
 
-let exempleDemande = false;
+let demande = null; // "exemple" ou "dcg" : bouton du haut cliqué avant la fin du chargement du moteur
 
-function surEssayer() {
+function surEssayer(quoi) {
   montrerOnglet("analyse", false);
   if (moteur === null) {
-    exempleDemande = true;
-    message("La balance d'exemple sera analysée dès que le moteur de calcul sera chargé.");
+    demande = quoi;
+    message(quoi === "dcg" ? "Le cas DCG 2023 sera analysé dès que le moteur de calcul sera chargé."
+      : "La balance d'exemple sera analysée dès que le moteur de calcul sera chargé.");
     element("message").scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }
-  surExemple().then(() => element("resultat").scrollIntoView({ behavior: "smooth", block: "start" }));
+  (quoi === "dcg" ? surDcg() : surExemple()).then(() => element("resultat").scrollIntoView({ behavior: "smooth", block: "start" }));
+}
+
+async function lireDuSite(chemin) {
+  const reponse = await fetch(chemin);
+  if (!reponse.ok) throw new Error(`« ${chemin} » introuvable (${reponse.status})`);
+  return new Uint8Array(await reponse.arrayBuffer());
+}
+
+// Cas DCG 2023 : les deux balances du sujet et son fichier d'informations, servis par le site.
+async function surDcg() {
+  try {
+    const [balance, precedente, informations] = await Promise.all(
+      [FICHIERS_DCG.balance, FICHIERS_DCG.precedente, FICHIERS_DCG.informations].map((nom) => lireDuSite("dcg2023/" + nom)));
+    analyser(FICHIERS_DCG.balance, balance, DATE_DCG, {
+      nomPrecedente: FICHIERS_DCG.precedente, precedente,
+      nomInformations: FICHIERS_DCG.informations, informations, cas: "dcg2023",
+    });
+  } catch (erreur) {
+    message("Cas DCG 2023 indisponible : " + erreur.message, "erreur");
+  }
 }
 
 async function surExemple() {
@@ -356,9 +409,11 @@ async function initialiser() {
   element("precedent").addEventListener("click", () => deplacer(-1));
   element("suivant").addEventListener("click", () => deplacer(1));
   element("verifier").addEventListener("click", surVerifier);
-  element("fichier").addEventListener("change", surFichier);
+  for (const id of ["fichier", "fichier-precedent", "fichier-informations"]) element(id).addEventListener("change", surFichiers);
   element("exemple").addEventListener("click", surExemple);
-  element("essayer").addEventListener("click", surEssayer);
+  element("dcg").addEventListener("click", surDcg);
+  element("essayer").addEventListener("click", () => surEssayer("exemple"));
+  element("essayer-dcg").addEventListener("click", () => surEssayer("dcg"));
   element("telecharger").addEventListener("click", surTelecharger);
   element("choix-demo").disabled = false;            // les étapes pré-rendues n'attendent pas le moteur
   const chargement = element("chargement");
@@ -373,12 +428,12 @@ async function initialiser() {
   const secondes = ((performance.now() - debut) / 1000).toFixed(1).replace(".", ",");
   chargement.textContent = `Moteur de calcul prêt (démarré en ${secondes} s).`;
   chargement.className = "chargement pret";
-  element("fichier").disabled = false;
-  element("exemple").disabled = false;
+  for (const id of ["fichier", "fichier-precedent", "fichier-informations", "exemple", "dcg"]) element(id).disabled = false;
   etatVerification();
-  if (exempleDemande) {
-    exempleDemande = false;
-    await surExemple();
+  if (demande !== null) {
+    const quoi = demande;
+    demande = null;
+    await (quoi === "dcg" ? surDcg() : surExemple());
     element("resultat").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }

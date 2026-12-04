@@ -263,3 +263,22 @@ def test_partie_2_avec_notre_configuration_boucle_aussi(t):
     # lignes diffèrent du document 6, mais A + B + C vaut toujours −349 000.
     assert egal(t["partie_2"]["total"], "-349000")
     assert next(x for x in t["controles"] if x["code"] == "partie_2")["statut"] == "conforme"
+
+
+# ==========================================================================
+# Délai clients avec les effets escomptés (méthode DCG)
+# ==========================================================================
+
+
+def test_delai_clients_avec_effets_escomptes(r):
+    # (853 000 + 20 000) ÷ (2 318 200 × 1,2) × 360 = 873 000 ÷ 2 781 840 × 360 = 112,979… → 112,98 jours
+    x = r["ratios"]["delai_clients"]
+    assert (x["numerateur"], x["denominateur"], x["valeur"]) == ("873000.00", "2781840.00", "112.98")
+    assert "effets escomptés non échus (information complémentaire)" in x["formule"]
+
+
+def test_delai_clients_sans_fichier_d_informations_inchange():
+    # 853 000 ÷ 2 781 840 × 360 = 110,388… → 110,39 jours (tests/test_reference_dcg2023.py)
+    x = analyser(DONNEES / "dcg2023_marine_services.csv", CONFIG, DATE, REGLES)["ratios"]["delai_clients"]
+    assert (x["numerateur"], x["valeur"]) == ("853000.00", "110.39")
+    assert x["formule"] == "clients débiteurs ÷ (CA × (1 + 0.20)) × 360"

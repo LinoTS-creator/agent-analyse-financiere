@@ -16,6 +16,7 @@ import importlib.util
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ pytestmark = pytest.mark.web
 RACINE = Path(__file__).parent.parent
 CACHE = RACINE / "cache" / "pyodide-314.0.3"
 DATE_EXEMPLE = "2026-01-15T09:00:00+01:00"
+DATE_DCG = "2026-12-04T10:00:00+01:00"          # web/reference_dcg2023.py (vérifié ci-dessous)
 DEMOS = ("succes", "escalade", "libelle_piege")
 SIMULATIONS = ("aucune", "evenement_modifie", "objet_modifie", "fin_coupee", "falsification_recalculee")
 
@@ -47,7 +49,8 @@ def execution(tmp_path_factory):
     _charger("construire").construire(site, CACHE)                 # empreintes vérifiées avant la copie
     exemple, resultats = dossier / "exemple.json", dossier / "resultats.json"
     r = subprocess.run(["node", str(RACINE / "tests" / "web" / "verifier_pyodide.mjs"), str(site),
-                        str(RACINE / "docs" / "exemple_balance.csv"), DATE_EXEMPLE, str(exemple), str(resultats)],
+                        str(RACINE / "docs" / "exemple_balance.csv"), DATE_EXEMPLE, str(exemple), str(resultats),
+                        DATE_DCG],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr
     return site, exemple.read_bytes(), json.loads(resultats.read_text(encoding="utf-8"))
@@ -96,3 +99,26 @@ def test_temps_de_demarrage_mesure(execution, capsys):
     assert r["demarrage_ms"] > 0
     with capsys.disabled():
         print(f"\n[web] Pyodide {r['version_python']} démarré sous Node en {r['demarrage_ms']} ms (fichiers locaux).")
+
+
+def test_cas_dcg_dans_pyodide_meme_json_que_la_commande(execution, tmp_path):
+    # Lot F3 : le bouton « Analyser le cas DCG 2023 » (mêmes fichiers, même date) donne dans Pyodide
+    # exactement le JSON de la commande.
+    site, _, r = execution
+    assert _charger("reference_dcg2023").DATE == DATE_DCG
+    d = site / "dcg2023"
+    sortie = tmp_path / "dcg.json"
+    commande = subprocess.run(
+        [sys.executable, "-m", "controle_financier", str(d / "dcg2023_marine_services.csv"),
+         "--precedente", str(d / "dcg2023_marine_services_2021.csv"),
+         "--informations", str(d / "dcg2023_marine_services_informations.toml"),
+         "--date", DATE_DCG, "-o", str(sortie)], capture_output=True, text=True, timeout=60)
+    assert commande.returncode == 0, commande.stderr
+    assert r["json_dcg"].encode("utf-8") == sortie.read_bytes()
+
+
+def test_vue_du_cas_dcg_identique_dans_pyodide(execution):
+    _, _, r = execution
+    sys.path.insert(0, str(RACINE / "web"))
+    vue_page = _charger("vue_page")
+    assert r["vue_dcg"] == vue_page.vue(json.loads(r["json_dcg"]), "dcg2023")

@@ -99,11 +99,17 @@ tests dont le nom contient `lire_balance`). Les tests fonctionnent même avant
 python -m controle_financier balance.csv -o resultat.json
 ```
 
+Avec l'exercice précédent et les informations complémentaires (cas DCG 2023) :
+
+```bash
+python -m controle_financier tests/donnees/dcg2023_marine_services.csv --precedente tests/donnees/dcg2023_marine_services_2021.csv --informations tests/donnees/dcg2023_marine_services_informations.toml -o dcg2023.json
+```
+
 | Option | Rôle |
 |---|---|
 | `-o fichier.json` | fichier JSON à écrire (sans `-o` : JSON affiché à l'écran) |
 | `--precedente balance_n_1.csv` | balance de l'exercice précédent : comparaison N / N−1 et règles d'évolution du diagnostic |
-| `--informations informations.toml` | informations complémentaires (avec `--precedente`) : tableau de financement, parties 1 et 2 ; effets escomptés non échus ajoutés au bilan fonctionnel |
+| `--informations informations.toml` | informations complémentaires (avec `--precedente`) : tableau de financement, parties 1 et 2 ; effets escomptés non échus ajoutés au bilan fonctionnel (voir « Fichier d'informations complémentaires ») |
 | `--config chemin.toml` | autre fichier de configuration (par défaut `config/plan_sig.toml`) |
 | `--diagnostic chemin.toml` | autre fichier de règles du diagnostic (par défaut `config/diagnostic.toml`) |
 | `--date 2026-11-25T10:00:00+01:00` | date inscrite dans le résultat (par défaut : maintenant, en UTC) |
@@ -126,6 +132,51 @@ octet) :
 ```bash
 python -m controle_financier docs/exemple_balance.csv --date 2026-01-15T09:00:00+01:00 -o docs/exemple_sortie.json
 ```
+
+## Fichier d'informations complémentaires (`--informations`)
+
+Ce qu'une balance ne contient pas : nouveaux emprunts, acquisitions et cessions
+d'immobilisations, effets escomptés non échus. Format TOML (UTF-8), lu
+**strictement** par `informations.py` : chaque montant est un texte entre
+guillemets (`"12800.50"`, point décimal, au plus deux décimales) lu en
+`Decimal` ; un nombre sans guillemets, un montant négatif ou mal écrit, une clé
+inconnue ou une clé obligatoire absente sont refusés (anomalie
+`INFORMATIONS_INVALIDES`, tableau non calculé). Exemple complet :
+`tests/donnees/dcg2023_marine_services_informations.toml`.
+
+```toml
+version_informations = "1"
+
+[financement]
+nouveaux_emprunts = "360000"                  # obligatoire
+incorporations_reserves_au_capital = "0"      # facultatif (0 par défaut)
+reduction_capitaux_propres = "0"              # facultatif (0 par défaut)
+charges_a_repartir = "0"                      # facultatif (0 par défaut)
+dividendes_mis_en_paiement = "20000"          # facultatif : comparé aux distributions déduites des balances
+
+[immobilisations.incorporelles]               # idem [immobilisations.corporelles]
+acquisitions = "45000"                        # obligatoire
+prix_cession = "0"                            # facultatif (0 par défaut)
+valeur_brute_cedee = "0"                      # facultatif ; absente : contrôle « non vérifiable »
+
+[immobilisations.financieres]
+acquisitions = "13500"                        # obligatoire
+cessions_ou_reductions = "7500"               # facultatif (0 par défaut)
+valeur_brute_cedee = "7500"                   # facultatif
+
+[effets_escomptes_non_echus]                  # facultatif
+n = "20000"                                   # ajoutés aux créances clients et aux concours bancaires
+n_1 = "0"
+```
+
+Ce que l'outil déduit lui-même des deux balances (formules dans
+`financement.py` et dans `config/plan_sig.toml`, section `[tableau_financement]`) :
+CAF, distributions (résultat N−1 − variation des réserves, du report à nouveau
+et du 12), remboursements (dettes financières stables N−1 + nouveaux emprunts −
+dettes financières stables N), augmentation de capital (variation de 101 + 104
++ 108 − 109), autres capitaux propres (variation des subventions nettes + 777),
+et toute la partie 2. Le fichier ne contient aucun nom de tiers et n'est jamais
+envoyé à un service extérieur.
 
 ## Format de la balance (CSV)
 
@@ -196,21 +247,19 @@ python -m controle_financier docs/exemple_balance.csv --date 2026-01-15T09:00:00
 Les trois codes s'excluent mutuellement. Si la balance est inexploitable ou la
 configuration invalide, `cloture` vaut `null` (contrôle non exécuté).
 
-## Format du JSON de sortie (version_format 1.2)
+## Format du JSON de sortie (version_format 1.4)
 
-> Version actuelle : **1.4**. La 1.3 ajoute `meta.balance_precedente`,
-> `comparaison` et `exercice_precedent` ; la 1.4 ajoute
-> `meta.informations_complementaires` et `tableau_financement`. Toutes ces clés
-> valent `null` sans `--precedente` ni `--informations`. Leur description
-> détaillée sera ajoutée au lot F3.
+Les clés de premier niveau, dans cet ordre :
 
 ```
-meta              version_format ("1.2"), version_outil, referentiel, version_configuration,
+meta              version_format ("1.4"), version_outil, referentiel, version_configuration,
                   sha256_configuration (empreinte du TOML ; null seulement s'il est
                   absent ou illisible), version_diagnostic, sha256_diagnostic (empreinte
                   du fichier de règles), fichier, sha256 (empreinte de la balance),
-                  encodage, date_execution
-statut_global     "ok" | "avertissements" | "bloquant"
+                  encodage, date_execution,
+                  balance_precedente ({ fichier, sha256, encodage } ou null),
+                  informations_complementaires ({ fichier, sha256 } ou null)
+statut_global     "ok" | "avertissements" | "bloquant"        (exercice N)
 equilibre         total_debit, total_credit, ecart, equilibree, nombre_lignes,
                   partiel, lignes_exclues              (null si fichier inexploitable)
 cloture           execute, etat                         (voir tableau ; null si non exécuté)
@@ -226,21 +275,74 @@ bilan_fonctionnel {
                     fr, bfre, bfrhe, bfr,
                     tresorerie_nette: { par_fr_moins_bfr, par_tresorerie_active_moins_passive }
                   }
+                  (effets escomptés non échus du fichier d'informations : deux comptes
+                   « EENE », libellés « information complémentaire », ligne null)
 ratios            { code_du_ratio: { libelle, unite ("%" | "années" | "jours"), formule,
                                      numerateur, denominateur, multiplicateur, valeur } }
                   (valeur null si le dénominateur est ≤ 0)
-diagnostic        { perimetre ("un_seul_exercice"), reference_sectorielle (null),
+diagnostic        { perimetre ("un_ou_deux_exercices"), reference_sectorielle (null),
                     avertissement, version_diagnostic, sha256_regles,
                     points_attention: [ { regle, libelle, solidite,
-                                          conditions: [ { indicateur, valeur, operateur,
-                                                          seuil, unite } ],
+                                          conditions: [ { indicateur, mesure ("valeur" |
+                                                          "variation" | "variation_pct"),
+                                                          valeur, operateur, seuil, unite } ],
                                           constat, piste } ],
                     regles_non_evaluees: [ { regle, indicateurs[], motif } ] }
 controles_croises [ { code, libelle, statut, attendu, obtenu, ecart, conforme } ]
                   (3 entrées : resultat_net, caf, tresorerie_nette)
+comparaison       null sans --precedente ; sinon
+                  { calculee, raison (null | "exercice_bloquant" | "exercice_precedent_bloquant"),
+                    convention_pourcentage,
+                    lignes: [ { categorie, code, libelle, unite, unite_variation,
+                                n, n_1, variation, variation_pct,
+                                raison_pct (null | "n_1_nul" | "valeur_absente"),
+                                sens ("hausse" | "baisse" | "stable" | null) } ] }
+                  catégories : chiffre_affaires, sig, rubrique (non nulles), caf,
+                  bilan_masse, bilan_poste, bilan_indicateur, ratio
+tableau_financement
+                  null sans --precedente ni --informations ; sinon
+                  { calcule, raison (null si calculé, sinon le motif),
+                    statut ("conforme" | "non_conforme" | null), ecart_variation_fr, message,
+                    partie_1: { emplois: [ligne], ressources: [ligne], total_emplois,
+                                total_ressources, variation_fr,
+                                sens_variation_fr ("ressource_nette" | "emploi_net") },
+                    partie_2: { groupes: [ { code ("exploitation" | "hors_exploitation" |
+                                             "tresorerie"), libelle,
+                                             lignes: [ { code, libelle, besoin, degagement,
+                                                         postes: [ { code, libelle, n_1, n,
+                                                                     variation } ] } ],
+                                             total_besoins, total_degagements, solde } ],
+                                total },
+                    controles: [ { code, libelle, statut ("conforme" | "ecart" |
+                                   "non_verifiable" | "non_fourni" | "negatif"),
+                                   attendu, obtenu, ecart, motif } ] }
+                  ligne = { code, libelle, montant, source ("balances" | "informations" |
+                            "balances_et_informations"), formule, detail: [ { libelle, montant } ] }
 anomalies         [ { identifiant, code, gravite, compte, attendu, obtenu, ecart, ligne,
-                      message, champ, action_suggeree } ]
+                      message, champ, action_suggeree } ]       (exercice N et informations)
+exercice_precedent
+                  null sans --precedente ; sinon { statut_global, equilibre, cloture, sig,
+                  caf, bilan_fonctionnel, ratios, controles_croises, anomalies }
+                  (mêmes formes que pour N ; pas de diagnostic)
 ```
+
+**Nouveautés de la version 1.4** (lots F1 à F3) : `meta.informations_complementaires`
+et `tableau_financement` (parties 1 et 2, contrôles, statut). Raisons d'un
+tableau non calculé : `non_configure`, `balance_precedente_absente`,
+`informations_absentes`, `informations_invalides`, `exercice_bloquant`,
+`exercice_precedent_bloquant`, `calculs_non_disponibles`. Trois codes
+d'anomalie (avertissements) : `INFORMATIONS_INVALIDES`,
+`TABLEAU_FINANCEMENT_ECART` (champ = code du contrôle) et `REMBOURSEMENT_NEGATIF`.
+Les effets escomptés non échus du fichier d'informations entrent dans le bilan
+fonctionnel et dans le délai clients (formule complétée par « + effets escomptés
+non échus (information complémentaire) »).
+
+**Nouveautés de la version 1.3** (lots C1 et C2) : `meta.balance_precedente`,
+`comparaison`, `exercice_precedent` ; champ `mesure` des conditions du
+diagnostic et règles d'évolution. Variation % = (N − N−1) ÷ N−1 × 100, N−1 pris
+**avec son signe** (convention du sujet DCG 2023) ; le champ `sens` lève
+l'ambiguïté quand N−1 est négatif. Le code de sortie est le plus grave des
+statuts de N et de N−1.
 
 **Nouveautés de la version 1.2** (étape 3, lot E) :
 
@@ -384,7 +486,8 @@ Les écarts s'expliquent exactement par trois conventions imposées par le sujet
    configuration les met en trésorerie active.
 2. **Effets escomptés non échus (20 000)** : le sujet les réintègre dans les
    créances clients et les concours bancaires ; ils n'apparaissent pas dans
-   une balance (limite connue).
+   une balance, mais peuvent être donnés par le fichier d'informations
+   complémentaires (voir plus bas).
 3. **Écarts de conversion actif (30 000) et passif (45 000)** : le sujet les
    classe en exploitation ; notre configuration, hors exploitation.
 
@@ -401,27 +504,60 @@ négative (−223 000), capacité de remboursement 3,84 ans (765 000 ÷ 199 200)
 autonomie financière 45,63 %, délai clients 110,39 jours, rotation des
 marchandises 273,60 jours.
 
-### Comparaison 2022 / 2021 et tableau de financement (lots C1 à F2)
+### Rapprochement complet du dossier 1 (2022 et 2021)
 
-Balance 2021 reconstituée à partir des documents 1, 2, 3 et 5 du sujet
-(`tests/donnees/dcg2023_marine_services_2021.csv`), avec quatre hypothèses
-notées dans `tests/test_reference_dcg2023_comparaison.py` (607 = 710 000 et
-6037 = 0, faute du stock 2020 ; répartition des dettes fiscales et sociales et
-des charges externes ; 6817). Retrouvés :
+Fichiers : `tests/donnees/dcg2023_marine_services.csv` (2022),
+`dcg2023_marine_services_2021.csv` (2021, reconstituée à partir des documents
+1, 2, 3 et 5) et `dcg2023_marine_services_informations.toml` (documents 5 et 6).
+Hypothèses de la balance 2021, faute de données dans le sujet (notées dans
+`tests/test_reference_dcg2023_comparaison.py`) : 607 = 710 000 et 6037 = 0
+(stock 2020 inconnu : délai fournisseurs et rotation des stocks 2021 non
+testés) ; répartition des dettes fiscales et sociales (120 000) et des charges
+externes (275 500) ; dotation de 20 000 au 6817. La page web refait ce
+rapprochement en direct (bouton « Analyser le cas DCG 2023 »).
 
-- la colonne « Écart % » du document 3 (CA +12,5 ; VA +1,9 ; EBE +13,1 ;
-  RN −63,6…), avec la division par N−1 **avec son signe**, comme le sujet ;
-- CAF 2021 191 000, FR 2021 662 000, ratios 2021 du document 4 ; les deux
-  règles d'évolution se déclenchent (−4,30 points de marge commerciale,
-  résultat net −63,64 %) ;
-- la partie 1 du document 6 (emplois 370 500, ressources 719 500, variation
-  du FR 349 000 = 1 011 000 − 662 000) et les trois montants de la question 4
-  du corrigé (distributions 20 000, remboursements 90 000, autres capitaux
-  propres 90 000), déduits des balances ;
-- la partie 2 du document 6, avec les conventions du sujet et les effets
-  escomptés du document 5 (A −291 400, B −31 600, C −26 000, total −349 000) ;
-  avec ces mêmes données, le bilan fonctionnel donne exactement le corrigé :
-  BFRE 1 243 000, BFRHE 22 000, trésorerie nette −254 000.
+**SIG, CAF et ratios** — identiques (tests `test_reference_dcg2023.py` et
+`test_reference_dcg2023_comparaison.py`) :
+
+| Élément | Sujet ou corrigé | Outil |
+|---|---|---|
+| SIG 2022 (document 3) | MC 1 055 000 … RN 12 000 | identiques au centime |
+| SIG 2021 (document 3) | VA 1 049 500, EBE 279 500, RN 33 000… | identiques au centime |
+| Colonne « Écart % » (document 3) | CA +12,5 ; MC +3,4 ; production +25,2 ; VA +1,9 ; EBE +13,1 ; RE +35,8 ; RF 72,3 ; RCAI −40,0 ; R. exc. 570,0 ; RN −63,6 | identiques à 0,1 près ; sens « baisse » pour RF et R. exc. |
+| CAF 2022 (document 6) | 199 200 | 199 200 (deux méthodes) |
+| CAF 2021 (calcul à la main) | 191 000 | 191 000 (deux méthodes) |
+| Ratios 2022 (document 4) | 54,7 % ; 13,6 % ; 0,5 % | 54,66 % ; 13,64 % ; 0,52 % |
+| Ratios 2021 (document 4) | 59 % ; 13,6 % ; 1,6 % | 58,96 % ; 13,57 % ; 1,60 % |
+| Délai clients 2022 (méthode DCG, avec les effets escomptés) | — | (853 000 + 20 000) ÷ (2 318 200 × 1,2) × 360 = 112,98 jours |
+
+**Bilan fonctionnel 2022** (corrigé, question 2) :
+
+| | Corrigé | Outil, configuration de l'outil + effets escomptés | Outil, conventions du sujet + effets escomptés |
+|---|---|---|---|
+| FRNG | 1 011 000 | 1 011 000 | 1 011 000 |
+| BFRE | 1 243 000 | 1 258 000 (+15 000 : écarts de conversion) | **1 243 000** |
+| BFRHE | 22 000 | −4 000 (−26 000 : VMP et écarts de conversion) | **22 000** |
+| Trésorerie nette | −254 000 | −243 000 (+11 000 : VMP) | **−254 000** |
+
+FR 2021 (calcul à la main) : 1 447 000 − 785 000 = 662 000.
+
+**Tableau de financement** (document 6, corrigé question 4) :
+
+| Élément | Corrigé | Outil |
+|---|---|---|
+| Distributions | 20 000 | 20 000 (déduites des balances) |
+| Remboursements | 90 000 | 90 000 (déduits des balances) |
+| Autres capitaux propres | 90 000 | 90 000 (déduits des balances) |
+| Augmentation de capital | 50 000 | 50 000 (déduite des balances) |
+| Emplois / ressources | 370 500 / 719 500 | 370 500 / 719 500 |
+| Variation du FR | 349 000 | 349 000 = 1 011 000 − 662 000 (statut conforme) |
+| A / B / C (conventions du sujet) | −291 400 / −31 600 / −26 000 | identiques |
+| A / B / C (configuration de l'outil) | — | −306 400 / −7 600 / −35 000 (mêmes conventions : −15 000, +24 000, −9 000) |
+| A + B + C | −349 000 | −349 000 (les deux configurations) |
+
+**Diagnostic** : avec les deux balances, les deux règles d'évolution se
+déclenchent (taux de marge commerciale −4,30 points ; résultat net −63,64 %,
+résultat 2021 positif).
 
 Si la variation du FR de la partie 1 ne correspond pas à FR(N) − FR(N−1), le
 tableau porte le statut `non_conforme`, l'écart et la phrase « Le tableau ne
@@ -1303,6 +1439,25 @@ demande) :
 Les actions sont figées par leur empreinte de commit (checkout v7.0.1,
 setup-python v7.1.0, setup-node v7.1.0, upload-pages-artifact v5.0.0,
 deploy-pages v5.0.1). Aucun secret, aucune clé.
+
+### Lot F3 — deux balances, informations complémentaires et cas DCG 2023
+
+- Onglet Analyse : en plus de la balance N, deux dépôts facultatifs, la
+  balance N−1 et le fichier d'informations complémentaires. Chaque changement
+  relance l'analyse (`point_entree.analyser_pour_la_page`, mêmes fonctions que
+  la commande ; deux fichiers de même nom ne s'écrasent pas).
+- Bouton « Analyser le cas DCG 2023 » (dans l'en-tête et dans l'onglet) : il
+  charge `site/dcg2023/` (copie des trois fichiers de `tests/donnees/`) avec la
+  date fixe de `web/reference_dcg2023.py`. Un test vérifie que le JSON est
+  identique, octet pour octet, à celui de la commande avec les mêmes fichiers,
+  sous CPython et dans Pyodide (marque `web`).
+- Blocs affichés quand il y a deux balances, mis en forme en Python
+  (`vue_page.py`) : comparaison N / N−1 (N, N−1, variation, variation %, sens),
+  tableau de financement (statut, parties 1 et 2, formules, contrôles) ; pour
+  le cas DCG, « Rapprochement avec le corrigé officiel » (`reference_dcg2023.py`) :
+  corrigé et outil côte à côte, écart, et explication de chaque écart non nul.
+- Dans Pyodide, un `null` de JavaScript arrive en objet `JsNull` (et non
+  `None`) : `point_entree.absent_si_null` le traite comme une valeur absente.
 
 ### Publier sur GitHub Pages (à faire par vous)
 

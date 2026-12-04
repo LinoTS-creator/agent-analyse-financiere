@@ -45,7 +45,7 @@ from decimal import Context, Decimal, localcontext
 
 from controle_financier.anomalies import Anomalie, Gravite, creer_anomalie
 from controle_financier.balance import Balance
-from controle_financier.bilan import BilanFonctionnel, CompteClasse
+from controle_financier.bilan import NUMERO_EFFETS_ESCOMPTES, BilanFonctionnel, CompteClasse
 from controle_financier.caf import ResultatCAF
 from controle_financier.configuration import Configuration
 from controle_financier.montants import arrondir_centime, montant_en_texte
@@ -154,6 +154,12 @@ def calculer_ratios(
     ttc = UN + p.taux_tva
     r = p.racines
     clients = sum((c.solde for c in comptes_de_tiers(bilan, r["comptes_clients"], "debiteur")), ZERO)
+    # Effets escomptés non échus (fichier d'informations, ajoutés à l'actif par bilan.py) : comptés
+    # dans les créances clients du délai (méthode DCG). Sans fichier d'informations : 0, rien ne change.
+    effets = sum((c.montant for m in bilan.masses.values() if m.cote == "actif" for p in m.postes
+                  for c in p.comptes if c.numero_compte == NUMERO_EFFETS_ESCOMPTES), ZERO)
+    clients_delai = "clients débiteurs" + (
+        " + effets escomptés non échus (information complémentaire)" if effets else "")
     fournisseurs = -sum((c.solde for c in comptes_de_tiers(bilan, r["comptes_fournisseurs"], "crediteur")), ZERO)
 
     sf_marchandises = somme_comptes(balance, r["stock_marchandises"])
@@ -176,7 +182,8 @@ def calculer_ratios(
         _ratio("capacite_remboursement", "Capacité de remboursement", "années",
                "dettes financières ÷ CAF", df, caf, UN),
         _ratio("delai_clients", "Délai de paiement des clients", "jours",
-               f"clients débiteurs ÷ (CA × (1 + {p.taux_tva})) × {p.jours}", clients, ca * ttc, p.jours),
+               f"({clients_delai}) ÷ (CA × (1 + {p.taux_tva})) × {p.jours}" if effets else
+               f"clients débiteurs ÷ (CA × (1 + {p.taux_tva})) × {p.jours}", clients + effets, ca * ttc, p.jours),
         _ratio("delai_fournisseurs", "Délai de paiement des fournisseurs", "jours",
                f"fournisseurs créditeurs ÷ (achats HT × (1 + {p.taux_tva})) × {p.jours}",
                fournisseurs, somme_comptes(balance, r["comptes_achats_ht"]) * ttc, p.jours),

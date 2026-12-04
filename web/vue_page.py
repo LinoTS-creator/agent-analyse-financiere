@@ -1,4 +1,4 @@
-"""Vue de la page web : du JSON 1.2 de l'analyse à des blocs de TEXTE déjà mis en forme.
+"""Vue de la page web : du JSON 1.4 de l'analyse à des blocs de TEXTE déjà mis en forme.
 
 Toute la mise en forme est ici, en Python (testée par pytest) ; le JavaScript de la page ne
 fait qu'afficher ces blocs, avec textContent. Aucun calcul n'est refait : chaque valeur vient
@@ -6,7 +6,9 @@ du JSON produit par la commande.
 
 Forme d'une vue :
     {"statut": {"code", "texte"}, "chiffres_cles": [tuile, …], "cascade": cascade | None,
-     "diagnostic": diagnostic | None, "sections": [section, …]}
+     "diagnostic": diagnostic | None, "annexes": [annexe, …], "sections": [section, …]}
+    annexe     = {"id", "titre", "blocs": [bloc, …]}  (comparaison N / N−1, tableau de financement,
+                 rapprochement avec le corrigé du cas DCG 2023 ; liste vide pour une seule balance)
     tuile      = {"code", "libelle", "valeur", "etat": "ok" | "attention" | "neutre", "indication"}
     cascade    = {"titre", "resume", "etapes": [étape, …], "zero", "tableau": bloc tableau}
     étape      = {"libelle", "type": "total" | "sous_total" | "hausse" | "baisse", "texte",
@@ -16,7 +18,8 @@ Forme d'une vue :
                   "conditions": [{"indicateur", "valeur", "seuil"}]}
     section    = {"id", "titre", "ouvert": bool, "blocs": [bloc, …]}
     bloc       = {"type": "paragraphe", "texte", "classe"?}
-               | {"type": "tableau", "entetes": [texte], "lignes": [[texte]], "numeriques": [indices]}
+               | {"type": "tableau", "entetes": [texte], "lignes": [[texte]], "numeriques": [indices],
+                  "fortes"?: [indices des lignes mises en valeur]}
                | {"type": "sous_section", "titre", "blocs": [bloc, …]}
 Montants au format français : « 1 234,56 € » (montant_fr).
 """
@@ -31,7 +34,7 @@ GRAVITES = {"bloquante": "Bloquante", "avertissement": "Avertissement", "informa
 STATUTS_CONTROLE = {"conforme": "Conforme", "non_conforme": "Non conforme",
                     "non_concluant": "Non concluant", "non_execute": "Non exécuté"}
 SOLIDITES = {"forte": "Forte", "moyenne": "Moyenne", "fragile": "Fragile"}
-UNITES = {"%": "%", "années": "années", "jours": "jours", "€": "€"}
+UNITES = {"%": "%", "années": "années", "jours": "jours", "€": "€", "points": "points"}
 TIRET = "—"
 
 
@@ -51,9 +54,13 @@ def _p(texte, classe=None):
     return bloc
 
 
-def _tableau(entetes, lignes, numeriques=()):
-    return {"type": "tableau", "entetes": list(entetes),
+def _tableau(entetes, lignes, numeriques=(), fortes=()):
+    """fortes : indices des lignes mises en valeur (totaux, en-têtes de groupe) ; absent si aucune."""
+    bloc = {"type": "tableau", "entetes": list(entetes),
             "lignes": [[TIRET if c is None else str(c) for c in l] for l in lignes], "numeriques": list(numeriques)}
+    if fortes:
+        bloc["fortes"] = list(fortes)
+    return bloc
 
 
 def _sous(titre, blocs):
@@ -379,10 +386,20 @@ def cascade(r) -> dict | None:
     }
 
 
-def _nom_indicateur(r, code):
+def _nom_indicateur(r, code, mesure="valeur"):
     if code in INDICATEURS_BILAN:
-        return INDICATEURS_BILAN[code]
-    return (r["ratios"] or {}).get(code, {}).get("libelle", code)
+        nom = INDICATEURS_BILAN[code]
+    elif code in (r["ratios"] or {}):
+        nom = r["ratios"][code]["libelle"]
+    elif code in (r["sig"] or {}):
+        nom = r["sig"][code]["libelle"]
+    else:
+        nom = {"chiffre_affaires": "Chiffre d'affaires", "caf": "Capacité d'autofinancement"}.get(code, code)
+    if mesure == "variation":
+        return f"Variation N / N−1 : {nom[0].lower() + nom[1:]}"
+    if mesure == "variation_pct":
+        return f"Variation N / N−1 en % : {nom[0].lower() + nom[1:]}"
+    return nom
 
 
 def diagnostic(r) -> dict | None:
@@ -395,7 +412,7 @@ def diagnostic(r) -> dict | None:
         "solidite_texte": f"Solidité {SOLIDITES[p['solidite']].lower()}",
         "constat": p["constat"],
         "piste": p["piste"],
-        "conditions": [{"indicateur": _nom_indicateur(r, c["indicateur"]),
+        "conditions": [{"indicateur": _nom_indicateur(r, c["indicateur"], c.get("mesure", "valeur")),
                         "valeur": montant_fr(c["valeur"], c["unite"]),
                         "seuil": f"Seuil : {OPERATEURS[c['operateur']]} "
                                  f"{nombre_en_texte(Decimal(c['seuil']), UNITES[c['unite']], decimales=False)}"}
@@ -406,12 +423,168 @@ def diagnostic(r) -> dict | None:
             "cartes": cartes}
 
 
-def vue(resultat: dict) -> dict:
+# ---------------------------------------------------------------------------
+# Comparaison N / N−1 et tableau de financement (lot F3)
+# ---------------------------------------------------------------------------
+
+SENS = {"hausse": "Hausse", "baisse": "Baisse", "stable": "Stable"}
+CATEGORIES_PRINCIPALES = ("chiffre_affaires", "sig", "caf", "bilan_indicateur", "ratio")
+RAISONS_COMPARAISON = {
+    "exercice_bloquant": "La comparaison n'est pas calculée : la balance N contient une anomalie bloquante.",
+    "exercice_precedent_bloquant": "La comparaison n'est pas calculée : la balance N−1 contient une anomalie "
+                                   "bloquante (voir « Anomalies de la balance N−1 »).",
+}
+RAISONS_TABLEAU = {
+    "non_configure": "La configuration n'a pas de section [tableau_financement].",
+    "balance_precedente_absente": "Il faut aussi la balance de l'exercice précédent (N−1).",
+    "informations_absentes": "Déposez le fichier d'informations complémentaires (cessions, acquisitions, "
+                             "nouveaux emprunts) pour obtenir le tableau de financement.",
+    "informations_invalides": "Le fichier d'informations complémentaires est refusé (voir « Anomalies »).",
+    "exercice_bloquant": "La balance N contient une anomalie bloquante.",
+    "exercice_precedent_bloquant": "La balance N−1 contient une anomalie bloquante.",
+    "calculs_non_disponibles": "Les SIG, la CAF ou le bilan d'un des deux exercices ne sont pas calculés.",
+}
+SOURCES = {"balances": "Balances", "informations": "Informations complémentaires",
+           "balances_et_informations": "Balances et informations"}
+STATUTS_FINANCEMENT = {"conforme": "Conforme", "ecart": "Écart", "non_verifiable": "Non vérifiable",
+                       "non_fourni": "Non fourni", "negatif": "Négatif"}
+
+
+def _signe(texte: str | None, valeur: str | None) -> str:
+    """Ajoute « + » devant une variation positive."""
+    return texte if valeur is None or Decimal(valeur) <= 0 else "+" + texte
+
+
+def _ligne_comparaison(x) -> list:
+    variation = _signe(montant_fr(x["variation"], x["unite_variation"]), x["variation"])
+    if x["variation_pct"] is not None:
+        pct = _signe(montant_fr(x["variation_pct"], "%"), x["variation_pct"])
+    else:
+        pct = TIRET + (" (N−1 nul)" if x["raison_pct"] == "n_1_nul" else "")
+    return [x["libelle"], montant_fr(x["n"], x["unite"]), montant_fr(x["n_1"], x["unite"]), variation, pct,
+            SENS.get(x["sens"], TIRET)]
+
+
+def comparaison(r) -> dict | None:
+    c = r.get("comparaison")
+    if c is None:
+        return None
+    blocs = [_p("Exercice N comparé à l'exercice N−1. Variation = N − N−1 (en points pour un ratio en %) ; "
+                "variation % = (N − N−1) ÷ N−1 × 100, N−1 pris avec son signe, comme le sujet DCG 2023. "
+                "Quand N−1 est négatif, le sens (hausse ou baisse) lève l'ambiguïté du signe.", "explication")]
+    entetes = ["Indicateur", "N", "N−1", "Variation", "Variation %", "Sens"]
+    if not c["calculee"]:
+        blocs.append(_p(RAISONS_COMPARAISON.get(c["raison"], c["raison"]), "attention"))
+    else:
+        principales = [_ligne_comparaison(x) for x in c["lignes"] if x["categorie"] in CATEGORIES_PRINCIPALES]
+        detail = [_ligne_comparaison(x) for x in c["lignes"] if x["categorie"] not in CATEGORIES_PRINCIPALES]
+        blocs.append(_tableau(entetes, principales, numeriques=(1, 2, 3, 4)))
+        blocs.append(_sous("Détail : rubriques des SIG, masses et postes du bilan",
+                           [_tableau(entetes, detail, numeriques=(1, 2, 3, 4))]))
+    precedent = r.get("exercice_precedent")
+    if precedent and precedent["anomalies"]:
+        blocs.append(_sous("Anomalies de la balance N−1", [_tableau(
+            ["Gravité", "Code", "Compte", "Message"],
+            [[GRAVITES[a["gravite"]], a["code"], a["compte"], a["message"]] for a in precedent["anomalies"]])]))
+    return {"id": "comparaison", "titre": "Comparaison N / N−1", "blocs": blocs}
+
+
+def _lignes_partie_1(lignes) -> list:
+    return [[x["libelle"], montant_fr(x["montant"]), SOURCES[x["source"]]] for x in lignes]
+
+
+def _detail_partie_1(lignes) -> list:
+    return [[x["libelle"], x["formule"], " ; ".join(f"{d['libelle']} : {montant_fr(d['montant'])}" for d in x["detail"])]
+            for x in lignes]
+
+
+def _vide_si_zero(texte: str) -> str:
+    return TIRET if Decimal(texte) == 0 else montant_fr(texte)
+
+
+def tableau_financement(r) -> dict | None:
+    t = r.get("tableau_financement")
+    if t is None:
+        return None
+    titre = "Tableau de financement"
+    if not t["calcule"]:
+        return {"id": "financement", "titre": titre,
+                "blocs": [_p("Le tableau de financement n'est pas calculé. "
+                             + RAISONS_TABLEAU.get(t["raison"], t["raison"]), "attention")]}
+    p1, p2 = t["partie_1"], t["partie_2"]
+    if t["statut"] == "conforme":
+        statut = _p(f"Statut : conforme. Le tableau boucle : la variation du fonds de roulement de la partie 1 "
+                    f"({montant_fr(p1['variation_fr'])}) est égale à FR(N) − FR(N−1) des bilans fonctionnels.",
+                    "bandeau statut-ok")
+    else:
+        statut = _p(f"Statut : non conforme. {t['message']} Écart : {montant_fr(t['ecart_variation_fr'])}.",
+                    "bandeau statut-bloquant")
+    sens = "ressource nette" if p1["sens_variation_fr"] == "ressource_nette" else "emploi net"
+    blocs = [
+        statut,
+        _p("Modèle du plan comptable général. Les montants marqués « Informations complémentaires » viennent du "
+           "fichier d'informations ; les autres sont déduits des deux balances.", "explication"),
+        _p("Partie 1 : emplois et ressources", "sous-titre"),
+        _tableau(["Emplois", "Montant", "Source"],
+                 _lignes_partie_1(p1["emplois"]) + [["Total des emplois", montant_fr(p1["total_emplois"]), ""]],
+                 numeriques=(1,), fortes=(len(p1["emplois"]),)),
+        _tableau(["Ressources", "Montant", "Source"],
+                 _lignes_partie_1(p1["ressources"]) + [["Total des ressources", montant_fr(p1["total_ressources"]), ""]],
+                 numeriques=(1,), fortes=(len(p1["ressources"]),)),
+        _p(f"Variation du fonds de roulement net global : {montant_fr(p1['variation_fr'])} ({sens}).", "fort"),
+        _sous("Formules et détail de la partie 1",
+              [_tableau(["Ligne", "Formule", "Détail"], _detail_partie_1(p1["emplois"] + p1["ressources"]))]),
+        _p("Partie 2 : variation du fonds de roulement net global", "sous-titre"),
+    ]
+    lignes, detail, fortes = [], [], []
+    lettres = {"exploitation": "A", "hors_exploitation": "B", "tresorerie": "C"}
+    for g in p2["groupes"]:
+        fortes.append(len(lignes))
+        lignes.append([g["libelle"], "", "", ""])
+        for x in g["lignes"]:
+            lignes.append([x["libelle"], _vide_si_zero(x["besoin"]), _vide_si_zero(x["degagement"]), ""])
+            detail += [[x["libelle"], v["libelle"], montant_fr(v["n_1"]), montant_fr(v["n"]),
+                        _signe(montant_fr(v["variation"]), v["variation"])] for v in x["postes"]]
+        fortes.append(len(lignes))
+        lignes.append([f"{lettres[g['code']]}. Variation nette « {g['libelle'].split('« ')[1]}",
+                       montant_fr(g["total_besoins"]), montant_fr(g["total_degagements"]), montant_fr(g["solde"])])
+    fortes.append(len(lignes))
+    lignes.append(["Variation du fonds de roulement net global (A + B + C)", "", "", montant_fr(p2["total"])])
+    blocs += [
+        _tableau(["Variation", "Besoins (1)", "Dégagements (2)", "Solde (2 − 1)"], lignes, numeriques=(1, 2, 3),
+                 fortes=fortes),
+        _sous("Détail de la partie 2 par poste du bilan fonctionnel",
+              [_tableau(["Ligne", "Poste", "N−1", "N", "Variation"], detail, numeriques=(2, 3, 4))]),
+        _sous("Contrôles du tableau de financement", [_tableau(
+            ["Contrôle", "Statut", "Attendu", "Obtenu", "Écart", "Motif"],
+            [[c["libelle"], STATUTS_FINANCEMENT[c["statut"]], montant_fr(c["attendu"]), montant_fr(c["obtenu"]),
+              montant_fr(c["ecart"]), c["motif"]] for c in t["controles"]],
+            numeriques=(2, 3, 4))]),
+    ]
+    return {"id": "financement", "titre": titre, "blocs": blocs}
+
+
+def annexes(r, cas: str | None = None) -> list[dict]:
+    """Blocs affichés après le diagnostic quand il y a deux balances (et le rapprochement du cas DCG)."""
+    liste = [x for x in (comparaison(r), tableau_financement(r)) if x is not None]
+    if cas == "dcg2023":
+        import sys
+        from pathlib import Path
+        dossier = str(Path(__file__).resolve().parent)       # reference_dcg2023.py est à côté
+        if dossier not in sys.path:
+            sys.path.insert(0, dossier)
+        from reference_dcg2023 import rapprochement
+        liste.append(rapprochement(r))
+    return liste
+
+
+def vue(resultat: dict, cas: str | None = None) -> dict:
     return {
         "statut": {"code": resultat["statut_global"], "texte": STATUTS[resultat["statut_global"]]},
         "chiffres_cles": chiffres_cles(resultat),
         "cascade": cascade(resultat),
         "diagnostic": diagnostic(resultat),
+        "annexes": annexes(resultat, cas),
         "sections": [
             _section_statut(resultat), _section_sig(resultat), _section_caf(resultat), _section_bilan(resultat),
             _section_ratios(resultat), _section_diagnostic(resultat), _section_controles(resultat),

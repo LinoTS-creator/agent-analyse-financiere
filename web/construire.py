@@ -5,6 +5,8 @@ Contenu produit (tout est déterministe : deux constructions donnent les mêmes 
                         diagnostic.toml) et point_entree.py à la racine. Pyodide le
                         décompresse ; aucun calcul n'est réécrit en JavaScript.
   exemple_balance.csv   la balance d'exemple du plan (copie de docs/exemple_balance.csv).
+  dcg2023/              les deux balances et le fichier d'informations du sujet DCG 2023 UE6
+                        (copies de tests/donnees/), pour le bouton « Analyser le cas DCG 2023 ».
   demos/<nom>.vue.json  étapes de chaque démo DÉJÀ MISES EN FORME par web/vue_demo.py (exécuté ici,
                         avec CPython) : l'onglet Boucle les affiche sans attendre Pyodide.
   demos/<nom>.json      déroulé de chaque démo de la boucle (succes, escalade, libelle_piege) :
@@ -42,7 +44,10 @@ EMPREINTES_PYODIDE = RACINE / "web" / "pyodide-314.0.3.sha256"
 DATE_ZIP = (1980, 1, 1, 0, 0, 0)               # date fixe dans le zip : mêmes octets à chaque construction
 FICHIERS_CONFIG = ("plan_sig.toml", "diagnostic.toml")
 FICHIERS_PAGE = ("index.html", "style.css", "app.js", "moteur.mjs")
-FICHIERS_PYTHON_PAGE = ("point_entree.py", "vue_page.py", "vue_demo.py")   # à la racine du paquet
+FICHIERS_PYTHON_PAGE = ("point_entree.py", "vue_page.py", "vue_demo.py", "reference_dcg2023.py")   # racine du paquet
+# Cas DCG 2023 UE6 (bouton « Analyser le cas DCG 2023 ») : copiés tels quels dans site/dcg2023/.
+FICHIERS_DCG2023 = ("dcg2023_marine_services.csv", "dcg2023_marine_services_2021.csv",
+                    "dcg2023_marine_services_informations.toml")
 AVERTISSEMENT_DEMO = ("Exécution enregistrée avec un agent scripté (réponses écrites à l'avance) : "
                       "ce n'est pas une IA en direct.")
 DESCRIPTIONS = {
@@ -226,6 +231,9 @@ def construire(sortie: Path, cache_pyodide: Path | None = None) -> dict:
 
     ecrire_paquet(sortie / "paquet.zip")
     shutil.copyfile(RACINE / "docs" / "exemple_balance.csv", sortie / "exemple_balance.csv")
+    (sortie / "dcg2023").mkdir()
+    for nom in FICHIERS_DCG2023:
+        shutil.copyfile(RACINE / "tests" / "donnees" / nom, sortie / "dcg2023" / nom)
     for nom in FICHIERS_PAGE:
         if (RACINE / "web" / nom).is_file():
             shutil.copyfile(RACINE / "web" / nom, sortie / nom)
